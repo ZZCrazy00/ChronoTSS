@@ -84,13 +84,3 @@ Prediction is independent of the training data. Rebuilding the training and attr
 The research scripts use the original data layout. Run `python setup_research.py` to copy the bundled checkpoints, configurations and normalization arrays to their expected locations. Existing files with different contents are preserved and cause the command to stop. Use separate directories for new training runs.
 
 The study data are available through [GEO GSE225056](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE225056). Raw-read processing requires species references, run metadata, [Smartseq5](https://github.com/meoomen/Smartseq5/tree/1b791a5095c0858604122cf4748982e4daf41e2f) under `Smart/data/vendor/Smartseq5`, STAR, Trimmomatic, SAMtools, BEDTools and Paraclu. Motif discovery additionally requires TF-MoDISco. Raw reads, genomes, intermediate arrays and manuscript figures are excluded.
-
-## Validation
-
-```bash
-python -m unittest discover -s tests -v
-# With research dependencies installed
-python -m unittest discover -s Smart/downstream_analysis/tests -v
-```
-
-CPU inference was exercised with all five models. On two pig chromosome 8 sites (one per strand), the largest absolute discrepancy from archived log-count predictions across stages was 0.00228 or less. The source of this small discrepancy remains unresolved. This limited check does not establish exact numerical reproduction across the genome.
