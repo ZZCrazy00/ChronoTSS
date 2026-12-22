@@ -1,0 +1,32 @@
+{
+  "species": "macaque",
+  "data_dir": "data/Smart/macaque/input_data",
+  "data_provenance": "official_aligned_v2_full_depth",
+  "epochs": 100,
+  "batch_size": 64,
+  "channels": 128,
+  "dropout": 0.1,
+  "attention_heads": 4,
+  "attention_window": 33,
+  "activity_weight": 0.1,
+  "count_weight": 0.5,
+  "lr": 0.0001,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "persistent_workers": true,
+  "seed": 23,
+  "patience": 10,
+  "min_delta": 0.0,
+  "jitter_bp": 16,
+  "jitter_fraction": 1.0,
+  "archive_model_output_labels": [
+    "Oocyte",
+    "Zygote",
+    "2-cell",
+    "4-cell",
+    "8-cell",
+    "16-cell"
+  ],
+  "checkpoint_sha256": "9120c9c9169d43a05902761ad845d6e9c6730c62dabc613c6feedc6fc2286bdd",
+  "stats_sha256": "742b62783fbf3088b11937612ddf3131117f39cf950418fd66e3e26f5e1a4958"
+}

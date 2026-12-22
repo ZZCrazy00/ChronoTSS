@@ -1,0 +1,60 @@
+{
+  "species": "cow",
+  "data_dir": "data/Smart/cow/input_data",
+  "data_provenance": "official_aligned_v2_full_depth",
+  "training_stage_order": [
+    "Oocyte",
+    "Zygote",
+    "2-cell",
+    "4-cell",
+    "8-cell",
+    "16-cell",
+    "Morula"
+  ],
+  "canonical_stage_order": [
+    "Oocyte",
+    "Zygote",
+    "2-cell",
+    "4-cell",
+    "5-8cells",
+    "~16cells",
+    "Morula"
+  ],
+  "canonical_output_permutation": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "epochs": 100,
+  "batch_size": 64,
+  "channels": 128,
+  "dropout": 0.1,
+  "attention_heads": 4,
+  "attention_window": 33,
+  "activity_weight": 0.1,
+  "count_weight": 0.5,
+  "lr": 0.0001,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "persistent_workers": true,
+  "seed": 23,
+  "patience": 10,
+  "min_delta": 0.0,
+  "jitter_bp": 16,
+  "jitter_fraction": 1.0,
+  "archive_model_output_labels": [
+    "Oocyte",
+    "Zygote",
+    "2-cell",
+    "4-cell",
+    "5-8cells",
+    "~16cells",
+    "Morula"
+  ],
+  "checkpoint_sha256": "faf457ed33cd3661fb06dbd69cd17b28f526dd653da26d3100811ddb68b96bc5",
+  "stats_sha256": "57e63b27520e723e986245a0a55ed43741eff358f5f00833dd26c2e1df9c05a3"
+}

@@ -1,0 +1,32 @@
+{
+  "species": "mouse",
+  "data_dir": "data/Smart/mouse/input_data",
+  "data_provenance": "official_aligned_v2_full_depth",
+  "epochs": 100,
+  "batch_size": 64,
+  "channels": 128,
+  "dropout": 0.1,
+  "attention_heads": 4,
+  "attention_window": 33,
+  "activity_weight": 0.1,
+  "count_weight": 0.5,
+  "lr": 0.0001,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "seed": 23,
+  "patience": 10,
+  "min_delta": 0.0,
+  "jitter_bp": 16,
+  "jitter_fraction": 1.0,
+  "archive_model_output_labels": [
+    "Oocyte",
+    "Zygote",
+    "Early-2-cell",
+    "Late-2-cell",
+    "4-cell",
+    "8-cell",
+    "16-cell"
+  ],
+  "checkpoint_sha256": "13ad600ddb3765b3958aaaf362be08140fbc06d2fbb04e30f838ea874d6930d5",
+  "stats_sha256": "5d98c7e41b4615795a75bdd72ef714d1d75efacdae43bd4f2cbf251a2fa2c06d"
+}

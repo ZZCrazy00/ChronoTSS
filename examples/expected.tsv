@@ -1,0 +1,8 @@
+id	strand	model	stage	log1p_total	total_rpm	activity_probability	profile_file	stage_index	summit_index
+example_synthetic	+	mouse	Oocyte	0.22562884	0.25311047	0.25125772	profile_000000.npz	0	500
+example_synthetic	+	mouse	Zygote	0.1971323	0.21790516	0.22462682	profile_000000.npz	1	500
+example_synthetic	+	mouse	Early-2-cell	0.023069441	0.023337599	0.16185714	profile_000000.npz	2	500
+example_synthetic	+	mouse	Late-2-cell	0.21944015	0.2453793	0.33312854	profile_000000.npz	3	500
+example_synthetic	+	mouse	4-cell	0.7737414	1.1678619	0.5347587	profile_000000.npz	4	500
+example_synthetic	+	mouse	8-cell	0.94870955	1.582375	0.63978803	profile_000000.npz	5	500
+example_synthetic	+	mouse	16-cell	0.93302274	1.542182	0.5012909	profile_000000.npz	6	500

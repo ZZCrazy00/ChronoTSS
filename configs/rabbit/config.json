@@ -1,0 +1,32 @@
+{
+  "species": "rabbit",
+  "data_dir": "data/Smart/rabbit/input_data",
+  "data_provenance": "official_aligned_v2_full_depth",
+  "epochs": 100,
+  "batch_size": 64,
+  "channels": 128,
+  "dropout": 0.1,
+  "attention_heads": 4,
+  "attention_window": 33,
+  "activity_weight": 0.1,
+  "count_weight": 0.5,
+  "lr": 0.0001,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "seed": 23,
+  "patience": 10,
+  "min_delta": 0.0,
+  "jitter_bp": 16,
+  "jitter_fraction": 1.0,
+  "archive_model_output_labels": [
+    "Oocyte",
+    "Zygote",
+    "2-cell",
+    "4-cell",
+    "8-cell",
+    "16-cell",
+    "Morula"
+  ],
+  "checkpoint_sha256": "f37883d6af748552866dea4bc2bb45275024934ebc99f28e2f033cc5d455aa58",
+  "stats_sha256": "0405513777f534cc07c1eec866ae22a72dae33e1a09ab823f3444574e733e611"
+}
