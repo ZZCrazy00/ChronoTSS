@@ -154,19 +154,20 @@ class BPNetPuffinAttention(nn.Module):
         self.activity_head = nn.Linear(channels, num_stages)
 
     def forward(self, x, puffin, use_puffin=True):
-        if puffin is None:
-            raise ValueError("BPNetPuffinAttention 必须提供 Puffin-D 特征")
-        if x.shape[0] != puffin.shape[0]:
-            raise ValueError("DNA 与 Puffin-D 的 batch size 必须一致")
-        if puffin.shape[1:] != (self.puffin_channels, self.output_size):
-            raise ValueError(
-                f"Puffin-D 应为 (batch, {self.puffin_channels}, {self.output_size})，"
-                f"实际为 {tuple(puffin.shape)}"
-            )
+        if use_puffin:
+            if puffin is None:
+                raise ValueError("BPNetPuffinAttention 必须提供 Puffin-D 特征")
+            if x.shape[0] != puffin.shape[0]:
+                raise ValueError("DNA 与 Puffin-D 的 batch size 必须一致")
+            if puffin.shape[1:] != (self.puffin_channels, self.output_size):
+                raise ValueError(
+                    f"Puffin-D 应为 (batch, {self.puffin_channels}, {self.output_size})，"
+                    f"实际为 {tuple(puffin.shape)}"
+                )
         skips = [center_crop(feature, self.output_size) for feature in self.dna(x)]
         local = self.skip_merge(torch.cat(skips, dim=1))
-        global_feature = self.puffin_encoder(puffin)
         if use_puffin:
+            global_feature = self.puffin_encoder(puffin)
             attended = self.attention(local, global_feature)
             fused = self.fusion(torch.cat((local, attended), dim=1)) + local
         else:

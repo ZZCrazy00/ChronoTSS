@@ -42,3 +42,24 @@ class PredictionTests(unittest.TestCase):
         name, strand, seq = next(p.fasta_records(p.ROOT/'examples/demo.fa','+'))
         self.assertEqual(len(seq),100000)
         self.assertEqual(name,'example_synthetic')
+
+    def test_local_window(self):
+        seq = next(p.fasta_records(p.ROOT/'examples/demo.fa','+'))[2]
+        local = next(p.fasta_records(p.ROOT/'examples/demo_2114.fa','+'))[2]
+        for strand in '+-':
+            np.testing.assert_array_equal(p.encode(local,strand,True),
+                                          p.encode(seq,strand)[:,48943:51057])
+        with self.assertRaises(ValueError):
+            p.encode(local,'+')
+        with self.assertRaises(ValueError):
+            p.encode(seq,'+',True)
+
+    def test_local_predictions(self):
+        seq = next(p.fasta_records(p.ROOT/'examples/demo_2114.fa','+'))[2]
+        batch = [p.encode(seq,strand,True) for strand in '+-']
+        for sp in p.SPECIES:
+            model = p.Predictor(sp,'cpu',None)
+            _, totals, _, prob, rpm = model.predict(batch,local_only=True)
+            self.assertEqual(prob.shape,(2,len(model.labels),1000))
+            np.testing.assert_allclose(prob.sum(-1),1,atol=1e-6)
+            np.testing.assert_allclose(rpm.sum(-1),totals,rtol=1e-5)

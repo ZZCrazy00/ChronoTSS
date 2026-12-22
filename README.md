@@ -1,6 +1,20 @@
 # ChronoTSS
 
-Predict stage-resolved transcription initiation around a candidate transcription start site (TSS) from genomic DNA. Each species model returns a strand-oriented 1,000-base profile, an estimated total signal and an activity score for each developmental stage. Supply a candidate coordinate or a 100 kb sequence. The tool does not search an entire genome for new promoters.
+Predict stage-resolved transcription initiation around a candidate transcription start site (TSS) from genomic DNA. Each species model returns a strand-oriented 1,000-base profile, an estimated total signal and an activity score for each developmental stage. The tool evaluates supplied candidate sites.
+
+## Model inputs and outputs
+
+**ChronoTSS uses 2,114 bp of local DNA to predict a 1,000 bp profile for each stage.** The full model also takes context features from frozen Puffin-D. The prediction script handles feature extraction automatically before calling ChronoTSS.
+
+1. Orient a 100 kb genomic window to the transcription strand and run Puffin-D. Keep the central 1,000 positions of its 64 hidden channels and normalize them using the training statistics for the selected model.
+2. Pass the central 2,114 bp of one-hot DNA and the aligned 64 × 1,000 feature array to ChronoTSS. Its BPNet branch processes the DNA and attention integrates the two inputs.
+3. Return a 1,000 bp profile, total signal and activity score for each stage.
+
+| Available input | Command options | Interpretation |
+|---|---|---|
+| Candidate coordinates and a reference genome | `--bed sites.bed --genome genome.fa` | Full model, recommended |
+| 100 kb around each candidate | `--fasta sites.fa` | Full model, same feature extraction |
+| Only 2,114 bp around each candidate | `--fasta local.fa --local-only` | Experimental ablation, limited to the local DNA branch |
 
 ## Run the example
 
@@ -14,11 +28,11 @@ python predict.py --species mouse --fasta examples/demo.fa --out predictions
 head predictions/predictions.tsv
 ```
 
-The five trained models and their training-set normalization statistics are included. The first run downloads the shared [Puffin-D](https://github.com/jzhoulab/puffin) weights from [Zenodo](https://zenodo.org/records/7941729) to `~/.cache/chronotss/puffin_D.pth`. For offline use, download [puffin_D.pth](https://zenodo.org/records/7941729/files/puffin_D.pth?download=1) on a connected machine and pass `--puffin /path/to/puffin_D.pth`. The predictor verifies SHA-256 checksums before loading the weights and normalization arrays.
+The five trained models and their training-set normalization statistics are included. The first full-model run downloads the shared [Puffin-D](https://github.com/jzhoulab/puffin) weights from [Zenodo](https://zenodo.org/records/7941729) to `~/.cache/chronotss/puffin_D.pth`. For offline use, download [puffin_D.pth](https://zenodo.org/records/7941729/files/puffin_D.pth?download=1) on a connected machine and pass `--puffin /path/to/puffin_D.pth`. The predictor verifies SHA-256 checksums before loading the weights and normalization arrays.
 
 The example uses synthetic DNA for a software check. Compare the output with [the CPU example](examples/expected.tsv). Floating-point results can vary across devices and library versions. Each run requires a **new output directory**. The default uses CPU, four threads and one sequence per batch. Set `--device cuda:0` on a CUDA-capable installation. Increase `--batch-size` as memory permits.
 
-## Predict your own sites
+## Predict transcription initiation at candidate sites
 
 ### BED6 and a genome FASTA
 
@@ -31,13 +45,23 @@ python predict.py --species mouse --bed sites.bed --genome mm10.fa --out mouse_s
 
 The example coordinates illustrate the format. For BED start c, the predictor extracts [c − 50,000, c + 50,000) in reference orientation, pads beyond chromosome ends with N and reverse-complements negative-strand inputs.
 
-### FASTA
+### Full model from FASTA
 
 Each record must contain **exactly 100,000 bases** in genomic forward orientation using the same window as above. The first word of each header must be unique. Ambiguous IUPAC bases are encoded as zeros. FASTA files ending in .gz are supported. All records use the same strand (default +). For mixed strands use BED6.
 
 ```bash
 python predict.py --species pig --fasta sites.fa.gz --strand - --out pig_sites
 ```
+
+### Local DNA only (2,114 bp, experimental)
+
+Use this option when flanking sequence is unavailable. Supply exactly 2,114 bases per FASTA record in genomic forward orientation, spanning [c − 1,057, c + 1,057) for a zero-based anchor c. Use `--strand -` for negative-strand sites. The output still covers the central 1,000 bases.
+
+```bash
+python predict.py --species mouse --fasta examples/demo_2114.fa --local-only --out local_predictions
+```
+
+This mode skips the Puffin-D download, feature extraction, attention and fusion. It applies the existing output heads directly to the local representation. The supplied checkpoints were trained with Puffin-D context. **The local-only mode has no separate training or calibration.** Its accuracy is unknown and its scores may shift substantially. Use the full model for comparisons with the paper. A 2,114 bp record without the explicit flag raises an error.
 
 The species flag selects the trained model. Cross-species predictions can be affected by sequence distribution and model calibration. They cannot by themselves identify cellular mechanisms.
 
@@ -51,7 +75,7 @@ The species flag selects the trained model. Cross-species predictions can be aff
 
 ## Read the output
 
-Each row of `predictions.tsv` corresponds to one input and stage. The stage labels follow developmental order, with the pig checkpoint channels reordered according to its configuration.
+The `mode` field in both TSV and NPZ outputs identifies `full` or `local_only_ablation`. Each row of `predictions.tsv` corresponds to one input and stage. The stage labels follow developmental order, with the pig checkpoint channels reordered according to its configuration.
 
 - `log1p_total` is the count-head prediction. `total_rpm` is its inverse transformation, max(0, exp(log1p_total) − 1), in reads per million.
 - `activity_probability` is the sigmoid of the separate activity logit. It is not used to rescale the profile.
@@ -67,7 +91,7 @@ with np.load("predictions/profile_000000.npz") as p:
     print(p["rpm"][:, p["rel_bp"] == 0]) # signal at the supplied site
 ```
 
-The model combines the central 2,114 bases with 64 channels of Puffin-D features cropped to the central 1,000 bases. The default keeps features in FP32. Use `--round-features` to reproduce float16 rounding before normalization in the training cache.
+The full model keeps features in FP32. Use `--round-features` to reproduce float16 rounding before normalization in the training cache.
 
 ## Research code
 

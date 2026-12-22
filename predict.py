@@ -1,4 +1,4 @@
-"""Predict stage-resolved TSS profiles from 100 kb of genomic DNA."""
+"""Predict stage-resolved TSS profiles with Puffin-D context or an experimental 2114 bp local-only ablation."""
 import argparse
 import csv
 import gzip
@@ -86,10 +86,11 @@ def bed_records(path, genome):
             yield (name if name != "." else f"{chrom}:{c}:{strand}"), strand, seq
 
 
-def encode(seq, strand):
+def encode(seq, strand, local_only=False):
     seq = seq.upper()
-    if len(seq) != 100000 or set(seq) - set("ACGTNRYSWKMBDHV"):
-        raise ValueError("Expected exactly 100000 IUPAC DNA bases per record")
+    length = 2114 if local_only else 100000
+    if len(seq) != length or set(seq) - set("ACGTNRYSWKMBDHV"):
+        raise ValueError(f"Expected exactly {length} IUPAC DNA bases per record. For 2114 bp use --local-only.")
     if strand == "-":
         seq = seq.translate(pf.COMPLEMENT)[::-1]
     return pf.one_hot(seq)
@@ -121,12 +122,20 @@ class Predictor:
                                    for k in ("mean", "std")]
 
     @torch.inference_mode()
-    def predict(self, batch, round_features=False):
+    def predict(self, batch, round_features=False, *, local_only=False):
         x = torch.from_numpy(np.stack(batch)).to(self.device)
-        h = self.backbone.forward_features(x)[:, :, 49500:50500]
-        if round_features:
-            h = h.half().float()
-        logits, counts, activity = self.net(x[:, :, 48943:51057], (h-self.mean)/self.std)
+        length = 2114 if local_only else 100000
+        if x.shape[1:] != (4, length):
+            raise ValueError(f"Expected a batch of 4 x {length} DNA arrays")
+        if local_only:
+            if round_features:
+                raise ValueError("No Puffin-D features to round in local-only mode")
+            logits, counts, activity = self.net(x, None, use_puffin=False)
+        else:
+            h = self.backbone.forward_features(x)[:, :, 49500:50500]
+            if round_features:
+                h = h.half().float()
+            logits, counts, activity = self.net(x[:, :, 48943:51057], (h-self.mean)/self.std)
         prob = logits.softmax(-1)
         total = counts.expm1().clamp_min(0)
         outputs = [counts, total, activity.sigmoid(), prob, prob * total.unsqueeze(-1)]
@@ -139,10 +148,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--species", choices=SPECIES, required=True, help="trained model")
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--fasta", type=Path, help="100000 bp per entry, genomic forward strand")
+    source.add_argument("--fasta", type=Path, help="genomic forward strand, 100000 bp or 2114 bp with --local-only")
     source.add_argument("--bed", type=Path, help="one-base BED6 with strand")
     parser.add_argument("--genome", type=Path, help="reference FASTA for BED6")
     parser.add_argument("--strand", choices=["+", "-"], help="FASTA only, default +")
+    parser.add_argument("--local-only", action="store_true",
+                        help="experimental 2114 bp FASTA ablation without Puffin-D, no separate training")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--round-features", action="store_true", help="round features to float16 like the training cache")
     parser.add_argument("--threads", type=int, default=4)
@@ -152,6 +163,12 @@ def main(argv=None):
     a = parser.parse_args(argv)
     if bool(a.bed) != bool(a.genome) or (a.bed and a.strand):
         parser.error("Use --bed with --genome, or --fasta with optional --strand")
+    if a.local_only and (a.bed or a.puffin or a.round_features):
+        parser.error("--local-only requires FASTA and cannot use Puffin-D options")
+    mode = "local_only_ablation" if a.local_only else "full"
+    if a.local_only:
+        print("Warning: experimental ablation. The checkpoint was trained with Puffin-D. "
+              "Local-only predictions have not been independently calibrated.", file=sys.stderr)
     if min(a.threads, a.batch_size) < 1 or a.out.exists():
         parser.error("Use positive batch/thread counts and a new output directory")
     torch.set_num_threads(a.threads)
@@ -163,7 +180,7 @@ def main(argv=None):
         dest.mkdir()
         with (dest/"predictions.tsv").open("w",newline="") as f:
             writer = csv.writer(f, delimiter="\t",lineterminator="\n")
-            writer.writerow(["id","strand","model","stage","log1p_total","total_rpm","activity_probability","profile_file","stage_index","summit_index"])
+            writer.writerow(["id","strand","model","stage","log1p_total","total_rpm","activity_probability","profile_file","stage_index","summit_index","mode"])
             from itertools import islice
             while True:
                 chunk = list(islice(records,a.batch_size))
@@ -174,18 +191,18 @@ def main(argv=None):
                     if name in seen:
                         raise ValueError(f"Duplicate identifier {name}")
                     seen.add(name)
-                    dna.append(encode(seq,strand))
+                    dna.append(encode(seq,strand,a.local_only))
                 if model is None:
-                    backbone = load_weights(pf.PuffinD(),puffin_path(a.puffin),a.device)
+                    backbone = None if a.local_only else load_weights(pf.PuffinD(),puffin_path(a.puffin),a.device)
                     model = Predictor(a.species,a.device,backbone)
-                c,t,v,p,y = model.predict(dna, a.round_features)
+                c,t,v,p,y = model.predict(dna, a.round_features, local_only=a.local_only)
                 for j,(name,strand,_) in enumerate(chunk):
                     file = f"profile_{len(seen)-len(chunk)+j:06d}.npz"
                     idx = 500 if strand == "+" else 499
                     np.savez_compressed(dest/file, id=name, stages=model.labels, rel_bp=np.arange(1000)-idx,
-                                        probability=p[j], rpm=y[j])
+                                        probability=p[j], rpm=y[j], mode=mode)
                     for k,label in enumerate(model.labels):
-                        writer.writerow([name,strand,a.species,label,c[j,k],t[j,k],v[j,k],file,k,idx])
+                        writer.writerow([name,strand,a.species,label,c[j,k],t[j,k],v[j,k],file,k,idx,mode])
         if not seen:
             parser.error("No input records")
         dest.rename(a.out)
