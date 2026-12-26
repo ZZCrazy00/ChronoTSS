@@ -108,6 +108,14 @@ with np.load("predictions/profile_000000.npz") as p:
 
 The full model keeps features in FP32. Use `--round-features` to reproduce float16 rounding before normalization in the training cache.
 
+## Data and other assays
+
+This repository includes five trained mammalian models, their normalization statistics and small example datasets. The original mammalian sequencing data are available from [GEO GSE225056](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE225056). See the [dataset sizes, chromosome splits and cached training instructions](docs/datasets.md). For new sites with your own signals, see the [training tutorial](docs/workflow.md).
+
+ChronoTSS also supports CAGE and other assays that provide strand-specific, single-base transcription initiation profiles. We tested it on the zebrafish CAGE time course from [Nepal et al., *Dynamic regulation of the transcription initiation landscape at single nucleotide resolution during vertebrate embryogenesis*](https://doi.org/10.1101/gr.153692.112) ([SRA055273](https://www.ncbi.nlm.nih.gov/sra/?term=SRA055273), [BigWigs](http://zeprome.genereg.net/downloads/danRer7/)).
+
+**The zebrafish dataset has 12 stages. Train a new ChronoTSS model before prediction.** The bundled six- and seven-stage models have different output channels. The [CAGE workflow](CAGE/README.md) covers download, peak calling, signal preparation, Puffin-D extraction, retraining and prediction with the new model.
+
 ## Research code
 
 Prediction is independent of the training data. Rebuilding the training and attribution analyses requires additional data and tools. Use the same `requirements.txt` environment and run each entry point with `--help` for options.
@@ -122,4 +130,4 @@ Prediction is independent of the training data. Rebuilding the training and attr
 
 The research scripts use the original data layout. Run `python setup_research.py` to copy the bundled checkpoints, configurations and normalization arrays to their expected locations. Existing files with different contents are preserved and cause the command to stop. Use separate directories for new training runs.
 
-The study data are available through [GEO GSE225056](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE225056). Raw-read processing requires species references, run metadata, [Smartseq5](https://github.com/meoomen/Smartseq5/tree/1b791a5095c0858604122cf4748982e4daf41e2f) under `Smart/data/vendor/Smartseq5`, STAR, Trimmomatic, SAMtools, BEDTools and Paraclu. Motif discovery additionally requires TF-MoDISco. Raw reads, genomes, intermediate arrays and manuscript figures are excluded.
+Mammalian raw-read processing requires species references, run metadata, [Smartseq5](https://github.com/meoomen/Smartseq5/tree/1b791a5095c0858604122cf4748982e4daf41e2f) under `Smart/data/vendor/Smartseq5`, STAR, Trimmomatic, SAMtools, BEDTools and Paraclu. Motif discovery additionally requires TF-MoDISco. Raw reads, genomes, intermediate arrays and manuscript figures are excluded.

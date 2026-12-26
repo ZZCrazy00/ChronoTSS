@@ -11,3 +11,4 @@ modisco-lite==2.4.0
 
 # Genomic signal processing
 pyBigWig
+py2bit>=1.0
