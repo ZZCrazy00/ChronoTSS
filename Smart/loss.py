@@ -4,7 +4,7 @@ import torch.nn.functional as F
 
 
 def profile_loss(logits, target, min_total=1e-4, pseudocount=1e-6):
-    """只对 active stage 计算 KL(observed profile || predicted profile)。"""
+    """KL divergence between observed and predicted profiles on active stages."""
     total = target.sum(-1)
     active = total > min_total
     observed = (target + pseudocount) / (total.unsqueeze(-1) + pseudocount * target.shape[-1]).clamp_min(pseudocount)
@@ -13,7 +13,7 @@ def profile_loss(logits, target, min_total=1e-4, pseudocount=1e-6):
 
 
 def count_loss(predicted_log_total, target, inactive_weight=0.25):
-    """在 log1p 总信号空间计算加权 SmoothL1。"""
+    """Weighted SmoothL1 loss on log1p total signal."""
     target_log_total = torch.log1p(target.sum(-1))
     weights = torch.where(
         target_log_total > 1e-4,

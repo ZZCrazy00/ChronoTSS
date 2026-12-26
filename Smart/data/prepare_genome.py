@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""准备与官方 Smart-seq+5′ 数据严格一致的参考基因组。
-
-mouse 使用 GRCm38/GENCODE M25，另外四个物种使用 GEO 标注的 GenBank GCA
-assembly。STAR 索引包含完整 assembly 与 92 条 ERCC spike-in；模型序列目录只
-投影出 canonical chromosome。rRNA 区域来自 RepeatMasker，与论文方法保持一致。
-"""
+"""Prepare reference genomes matching the official Smart-seq+5' assemblies, ERCC92, and rRNA BEDs."""
 
 from __future__ import annotations
 
@@ -25,13 +20,12 @@ from species_config import (
 
 
 DEFAULT_TOOL_BIN = Path("/usr/local/bin")
-# 标准 Thermo Fisher ERCC92 FASTA。这里使用与已发表 BioProtocols 分析流程一致
-# 的镜像；NIST 当前证书链接在非交互下载时返回 HTML 包装页，不能直接作为 FASTA。
+# Standard Thermo Fisher ERCC92 FASTA mirror (NIST URL returns an HTML page non-interactively).
 ERCC_URL = "https://raw.githubusercontent.com/mschertzer/ercc_analysis/master/ERCC92.fa"
 
 
 def direct_environment():
-    """复制当前环境并移除代理变量，确保下载使用服务器自身网络。"""
+    """Copy environment with proxy variables removed for direct downloads."""
     env = os.environ.copy()
     for name in (
         "all_proxy", "http_proxy", "https_proxy",
@@ -42,12 +36,12 @@ def direct_environment():
 
 
 def run(command, *, env=None, stdout=None):
-    """以 ``check=True`` 执行外部命令，失败时立即终止流程。"""
+    """Run an external command with check=True."""
     subprocess.run([str(value) for value in command], check=True, env=env, stdout=stdout)
 
 
 def download_direct(url: str, destination: Path):
-    """使用 curl 断点续传，并强制通过服务器网络直连而不经过本地代理。"""
+    """Download with curl resume support over a direct connection."""
     if destination.exists() and destination.stat().st_size:
         return
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +54,7 @@ def download_direct(url: str, destination: Path):
 
 
 def decompress(compressed: Path, destination: Path, *, force: bool = False):
-    """原子化解压 gzip；已有非空目标在非 force 模式下直接复用。"""
+    """Atomically decompress a gzip file, reusing existing output unless forced."""
     if not force and destination.exists() and destination.stat().st_size:
         return
     temporary = Path(str(destination) + ".partial")
@@ -70,7 +64,7 @@ def decompress(compressed: Path, destination: Path, *, force: bool = False):
 
 
 def write_full_sizes(fai: Path, output: Path):
-    """从 samtools FAI 中导出完整参考的两列 ``名称/长度`` 表。"""
+    """Export a two-column chrom.sizes table from a samtools FAI index."""
     temporary = Path(str(output) + ".partial")
     with fai.open() as source, temporary.open("w") as destination:
         for line in source:
@@ -80,7 +74,7 @@ def write_full_sizes(fai: Path, output: Path):
 
 
 def read_fai(fai: Path):
-    """将 FAI 读取为 ``序列名 -> 长度`` 字典。"""
+    """Load a FAI index as a {sequence_name: length} dict."""
     result = {}
     with fai.open() as handle:
         for line in handle:
@@ -90,7 +84,7 @@ def read_fai(fai: Path):
 
 
 def canonical_name(molecule: str):
-    """把 assembly report 的染色体分子名转换为 chr 风格名称。"""
+    """Convert an assembly report molecule name to chr-prefixed format."""
     molecule = molecule.strip()
     if molecule in {"MT", "M", "mitochondrion"}:
         return "chrM"
@@ -100,7 +94,7 @@ def canonical_name(molecule: str):
 
 
 def aliases_from_report(report: Path, available: dict[str, int]):
-    """从 assembly report 推导参考序列名到模型 chr 名称的映射。"""
+    """Map reference sequence names to model chr names using the assembly report."""
     aliases = {}
     with report.open(errors="replace") as handle:
         for line in handle:
@@ -112,8 +106,7 @@ def aliases_from_report(report: Path, available: dict[str, int]):
             canonical = canonical_name(fields[2])
             if canonical is None:
                 continue
-            # 非 mouse 官方 toplevel FASTA 使用 1/X/Y 等分子名，而 NCBI GCA
-            # FASTA 通常使用 accession；依次尝试报告中的多个等价名称。
+            # Try equivalent report identifiers since official toplevel uses 1/X/Y while GCA uses accessions.
             candidates = [fields[2]]
             if len(fields) > 6 and fields[6] != "na":
                 candidates.append(fields[6])
@@ -127,7 +120,7 @@ def aliases_from_report(report: Path, available: dict[str, int]):
 
 
 def assembly_report_name_map(config, report: Path):
-    """把 GCA/RefSeq 标识符映射到官方 GEO 轨道实际使用的序列名。"""
+    """Map GCA/RefSeq IDs to sequence names used by official GEO tracks."""
     mapping = {}
     with report.open(errors="replace") as handle:
         for line in handle:
@@ -153,7 +146,7 @@ def assembly_report_name_map(config, report: Path):
 
 
 def fasta_sequence_length(path: Path):
-    """校验单记录 FASTA，并返回记录名与序列长度。"""
+    """Validate a single-record FASTA and return (name, length)."""
     names, length = [], 0
     with path.open() as handle:
         for line in handle:
@@ -168,11 +161,7 @@ def fasta_sequence_length(path: Path):
 
 def write_official_toplevel(config, source_gzip: Path, destination: Path,
                             report: Path, mitochondrial: Path, *, force=False):
-    """重建官方 GEO BigWig 中可见的精确 toplevel 序列字典。
-
-    NCBI GCA 提供以 accession 命名的核基因组序列；官方轨道使用染色体分子名，
-    并额外加入指定 accession 的 MT，等价于历史 Ensembl 风格 toplevel 字典。
-    """
+    """Rebuild the historical toplevel sequence dictionary matching official GEO BigWigs."""
     if not force and destination.exists() and destination.stat().st_size:
         return
     name_map = assembly_report_name_map(config, report)
@@ -209,7 +198,7 @@ def write_official_toplevel(config, source_gzip: Path, destination: Path,
 
 
 def build_aliases(config, data_root: Path, report: Path | None):
-    """建立完整参考名称到模型 canonical chromosome 名称的映射。"""
+    """Map full reference names to canonical model chromosome names."""
     fai = Path(str(config.fasta_path(data_root)) + ".fai")
     available = read_fai(fai)
     if config.key == "mouse":
@@ -228,7 +217,7 @@ def build_aliases(config, data_root: Path, report: Path | None):
 
 
 def write_aliases(species_dir: Path, aliases: dict[str, str]):
-    """原子化写出 ``chrom_aliases.tsv``，供轨道重命名和官方比较共用。"""
+    """Atomically write chrom_aliases.tsv for track renaming and comparison."""
     output = species_dir / "chrom_aliases.tsv"
     temporary = Path(str(output) + ".partial")
     with temporary.open("w") as handle:
@@ -239,7 +228,7 @@ def write_aliases(species_dir: Path, aliases: dict[str, str]):
 
 
 def write_primary_sizes(config, data_root: Path, aliases: dict[str, str]):
-    """写出模型主染色体的 chr 风格名称及长度。"""
+    """Write chr-prefixed primary chromosome sizes."""
     lengths = read_fai(Path(str(config.fasta_path(data_root)) + ".fai"))
     output = config.primary_sizes_path(data_root)
     temporary = Path(str(output) + ".partial")
@@ -252,7 +241,7 @@ def write_primary_sizes(config, data_root: Path, aliases: dict[str, str]):
 
 def write_chromosome(fasta: Path, output_dir: Path, source: str, chromosome: str,
                      samtools: Path, force: bool):
-    """用 samtools 提取单条染色体、改写标题并直接压缩为模型 FASTA。"""
+    """Extract a single chromosome with samtools, rename header, and gzip."""
     destination = output_dir / f"{chromosome}.fa.gz"
     if not force and destination.exists() and destination.stat().st_size:
         return destination
@@ -276,7 +265,7 @@ def write_chromosome(fasta: Path, output_dir: Path, source: str, chromosome: str
 
 @contextlib.contextmanager
 def direct_gzip_text(url: str):
-    """经服务器网络直连并流式读取远端 gzip 文本，不使用本地代理端口。"""
+    """Stream a remote gzip text file directly without local proxies."""
     process = subprocess.Popen(
         ["curl", "--noproxy", "*", "-L", "--fail", "--retry", "8", url],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=direct_environment(),
@@ -294,7 +283,7 @@ def direct_gzip_text(url: str):
 
 
 def assembly_sequence_map(config, report: Path | None, available: set[str]):
-    """把 assembly report/RefSeq 名称映射到当前 GenBank FASTA 的序列名。"""
+    """Map assembly report / RefSeq names to current GenBank FASTA sequence names."""
     mapping = {name: name for name in available}
     if report is None:
         return mapping
@@ -307,11 +296,7 @@ def assembly_sequence_map(config, report: Path | None, available: set[str]):
 
 def write_repeatmasker_rrna(config, output: Path, available: set[str],
                             report: Path | None):
-    """从 RepeatMasker 的 rRNA family 记录生成 BED。
-
-    UCSC rmsk 表的起点已经是 0-based；NCBI ``rm.out`` 使用 1-based 闭区间，
-    因而起点必须减 1。只输出当前所选 assembly 中真实存在的序列区间。
-    """
+    """Generate an rRNA BED from RepeatMasker records (converting 1-based NCBI rm.out to 0-based)."""
     url = config.repeatmasker_url
     if url is None:
         url = f"{ncbi_base_url(config)}/{config.ncbi_accession}_rm.out.gz"
@@ -345,7 +330,7 @@ def write_repeatmasker_rrna(config, output: Path, available: set[str],
 
 
 def ensure_link(source: Path, destination: Path):
-    """创建相对符号链接；若正确链接已存在则不改动。"""
+    """Create a relative symlink if not already pointing to target."""
     target = os.path.relpath(source, destination.parent)
     if destination.is_symlink():
         if os.readlink(destination) == target:
@@ -357,7 +342,7 @@ def ensure_link(source: Path, destination: Path):
 
 
 def validate(config, data_root: Path):
-    """执行参考产物的轻量完整性检查。"""
+    """Run lightweight integrity checks on prepared reference files."""
     species_dir = config.species_dir(data_root)
     fasta = config.fasta_path(data_root)
     ercc = config.reference_dir(data_root) / "ERCC92.fa"
@@ -386,7 +371,7 @@ def validate(config, data_root: Path):
 
 
 def arguments():
-    """解析参考准备步骤的命令行参数。"""
+    """Parse CLI arguments for reference preparation."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", choices=SPECIES)
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
@@ -408,7 +393,7 @@ def arguments():
 
 
 def main():
-    """下载/转换参考、生成主染色体 FASTA，并按需构建 STAR 索引。"""
+    """Prepare reference genomes, per-chromosome FASTAs, and optional STAR index."""
     args = arguments()
     config = get_config(args.species)
     if args.validate_only:
@@ -460,8 +445,7 @@ def main():
         stamp.write_text(expected_stamp + "\n")
         ensure_link(fasta_gz, species_dir / f"{config.assembly}.fa.gz")
     else:
-        # 不要把旧的 22 序列 UCSC 风格 mm10 当作 GEO BigWig 实际使用的
-        # 66 序列 GENCODE M25 primary assembly。
+        # Do not confuse 22-seq UCSC mm10 with the 66-seq GENCODE M25 primary assembly used by GEO.
         fasta_gz = reference / "GRCm38.primary_assembly.genome.fa.gz"
         stamp = reference / "reference_source.txt"
         expected_source = str(config.reference_url)
@@ -502,7 +486,7 @@ def main():
     chromosome_dir.mkdir(parents=True, exist_ok=True)
 
     def prepare_chromosome(item):
-        """线程池中的单染色体提取任务。"""
+        """Thread-pool worker to extract one chromosome FASTA."""
         source, chromosome = item
         path = write_chromosome(
             fasta, chromosome_dir, source, chromosome, samtools,
@@ -516,16 +500,14 @@ def main():
             prepare_chromosome, aliases.items(),
         ):
             print(f"{chromosome}\t{source}\t{size}", flush=True)
-    # 该目录是当前 assembly 的生成式投影。删除旧参考留下的染色体文件（例如历史
-    # rabbit chrM），防止一个表面完整的目录静默混入不同 genome build。
+    # Remove stale chromosome FASTAs from previous builds to avoid mixing assemblies.
     expected_chromosomes = {f"{chromosome}.fa.gz" for chromosome in aliases.values()}
     for path in chromosome_dir.glob("chr*.fa.gz"):
         if path.name not in expected_chromosomes:
             path.unlink()
             print(f"removed stale chromosome FASTA: {path}", flush=True)
 
-    # 论文流程使用 genomic assembly + 92 条 ERCC 构建 STAR。无条件保留 ERCC
-    # 参考，可防止后续单独重建索引时静默漏掉 spike-in。
+    # Keep ERCC92 unconditionally so standalone STAR index rebuilds include spike-ins.
     ercc = reference / "ERCC92.fa"
     if not ercc.exists():
         if not args.download_missing:
@@ -542,8 +524,7 @@ def main():
             args.tool_bin / "STAR", "--runMode", "genomeGenerate",
             "--runThreadN", args.threads, "--genomeDir", index,
             "--limitGenomeGenerateRAM", config.star_generate_ram,
-            # 必须索引完整 assembly。只索引 canonical chromosome 会改变 read
-            # 的唯一比对判定，不能用“比对完成后过滤轨道”来替代。
+            # Index the full assembly; indexing only canonical chromosomes alters unique-mapping calls.
             "--genomeFastaFiles", fasta, ercc,
         ]
         if args.star_temp_root:

@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""生成与官方流程兼容、按链拆分的 Smart-seq+5′ RPM 轨道。
-
-流程保留全部输入 read pairs，不做 1/23 或其他抽样；只在接头/质量、5′ tag 类型、
-比对唯一性和 rRNA 过滤步骤移除不合格 reads。plus 与 minus 共用每个文库全部合格
-Read2 的 RPM 分母，因此两条链相加可恢复未分链信号，而不是把每条链分别归一化。
-"""
+"""Generate stranded Smart-seq+5' RPM BigWigs without subsampling, sharing per-library Read2 denominators."""
 
 from __future__ import annotations
 
@@ -31,7 +26,7 @@ ADAPTOR_THREE = "AAGCAGTGGTATCAACGCAGAGTACTTTTT"
 
 
 def run(command, *, log=None, stdout=None, cwd=None, env=None):
-    """执行外部命令；可将 stdout/stderr 追加到同一个样本日志。"""
+    """Run an external command, optionally appending output to a sample log."""
     command = [str(value) for value in command]
     if log is None:
         subprocess.run(command, check=True, stdout=stdout, cwd=cwd, env=env)
@@ -45,7 +40,7 @@ def run(command, *, log=None, stdout=None, cwd=None, env=None):
 
 
 def valid_bam(path: Path, env):
-    """使用 ``samtools quickcheck`` 判断 BAM 是否存在且结构完整。"""
+    """Verify a BAM exists and is intact via samtools quickcheck."""
     if not path.exists() or path.stat().st_size == 0:
         return False
     return subprocess.run(
@@ -55,7 +50,7 @@ def valid_bam(path: Path, env):
 
 
 def bam_record_count(path: Path, env):
-    """从 BAM 索引快速取得记录数，避免顺序扫描整个文件。"""
+    """Read alignment count quickly from the BAM index."""
     output = subprocess.check_output(
         ["samtools", "idxstats", str(path)], env=env, text=True,
     )
@@ -67,7 +62,7 @@ def bam_record_count(path: Path, env):
 
 
 def load_aliases(path: Path):
-    """读取参考序列名到 canonical chromosome 名称的映射表。"""
+    """Read reference-to-canonical chromosome alias mapping."""
     if not path.exists():
         raise FileNotFoundError(
             f"missing {path}; run Smart/data/prepare_genome.py first"
@@ -85,7 +80,7 @@ def load_aliases(path: Path):
 
 
 def load_samples(config, runs_path: Path):
-    """读取样本表、解析论文阶段，并确认每个配置阶段至少有一个样本。"""
+    """Load sample manifest, resolve paper stages, and verify all stages are covered."""
     with runs_path.open(newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
     selected, skipped = [], []
@@ -104,7 +99,7 @@ def load_samples(config, runs_path: Path):
 
 
 def decompress_fastq(source: Path, output: Path):
-    """解压并校验 FASTQ 四行结构，同时原样保留每一条记录。"""
+    """Decompress and validate 4-line FASTQ structure while preserving all records."""
     decoder = subprocess.Popen(
         ["gzip", "-dc", str(source)], stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -137,7 +132,7 @@ def decompress_fastq(source: Path, output: Path):
 
 def decompress_compatible_pairs(read1: Path, read2: Path, output1: Path,
                                 output2: Path):
-    """并行解压 paired FASTQ，校验两个 mate 记录数相同，绝不抽样。"""
+    """Decompress paired FASTQs in parallel and verify equal record counts."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(decompress_fastq, read1, output1)
         second = pool.submit(decompress_fastq, read2, output2)
@@ -152,7 +147,7 @@ def decompress_compatible_pairs(read1: Path, read2: Path, output1: Path,
 
 
 def latest_trimmomatic_input_pairs(log: Path):
-    """从追加式日志中读取最近一次成功 Trimmomatic 的输入 read-pair 数。"""
+    """Parse the latest successful Trimmomatic input read-pair count from the log."""
     matches = re.findall(
         r"Input Read Pairs:\s*(\d+)", log.read_text(errors="replace")
     )
@@ -162,11 +157,7 @@ def latest_trimmomatic_input_pairs(log: Path):
 
 
 def classify_five_prime(read1: Path, read2: Path, temporary: Path, args, env, log: Path):
-    """把完整 FASTQ 按记录边界分块，并行调用未经修改的官方 tag 分类器。
-
-    分类对每个 read pair 独立无状态。按 4 行的整数倍切分、再按编号拼接输出，结果
-    与单次串行调用完全等价，同时可以利用分配给单个样本的多个 CPU。
-    """
+    """Split paired FASTQs on record boundaries and run the official tag classifier in parallel."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         counts = list(pool.map(
             lambda path: int(subprocess.check_output(
@@ -197,7 +188,7 @@ def classify_five_prime(read1: Path, read2: Path, temporary: Path, args, env, lo
     classifier = args.smartseq5 / "processTailedRNAseq.py"
 
     def classify_chunk(index):
-        """对一个编号固定的 paired FASTQ 分块调用官方分类器。"""
+        """Run the official tag classifier on one numbered paired FASTQ chunk."""
         root = temporary / f"classified.{index:04d}"
         command = [
             sys.executable, classifier, mate_chunks[0][index], mate_chunks[1][index],
@@ -231,13 +222,7 @@ def classify_five_prime(read1: Path, read2: Path, temporary: Path, args, env, lo
 
 def unique_no_rrna_read2(star_bam: Path, output: Path, rrna_bed: Path,
                          temporary: Path, threads: int, env):
-    """按官方顺序执行 flag、唯一 Read2 与 rRNA 过滤。
-
-    官方 ``run_rRNA_removal.sbatch`` 从 Read2-only BAM 构造最终的
-    ``FivePrime_BothStrands.Primary.Unique.Read2...norRNA``。因此，仅当 Read2
-    本身与 RepeatMasker rRNA 区域重叠时才排除该 pair；Read1 单独重叠不应删除
-    最终保留的 Read2 5′ 信号。
-    """
+    """Apply flag, unique Read2, and Read2-only rRNA filtering in official order."""
     unique_read2 = temporary / "primary.unique.read2.bam"
     view = subprocess.Popen([
         "samtools", "view", "-@", str(max(1, threads - 1)), "-bh",
@@ -281,7 +266,7 @@ def unique_no_rrna_read2(star_bam: Path, output: Path, rrna_bed: Path,
 
 
 def process_sample(sample, args, env):
-    """完成单个样本的双轮剪切、tag 分类、STAR 比对与最终 BAM 过滤。"""
+    """Run two-round trimming, tag classification, STAR alignment, and BAM filtering for one sample."""
     run_id, stage = sample["run_accession"], sample["stage"]
     bam_dir, logs = args.output_dir / "bam", args.output_dir / "logs"
     final_bam = bam_dir / f"{run_id}.FivePrime.Primary.Unique.Read2.bam"
@@ -302,7 +287,7 @@ def process_sample(sample, args, env):
     with tempfile.TemporaryDirectory(prefix=f"tmp.{run_id}.", dir=temporary_parent) as name:
         temporary = Path(name)
         classify_log = logs / f"{run_id}.classify.log"
-        # Trimmomatic 直接读取完整 gzip；这里没有任何记录选择器或固定比例抽样。
+        # Read full gzip directly in Trimmomatic without subsampling.
         trim_input1, trim_input2 = read1, read2
         total = None
         with classify_log.open("a") as handle:
@@ -318,9 +303,7 @@ def process_sample(sample, args, env):
         try:
             run(trim_command, log=trim_log, env=env)
         except subprocess.CalledProcessError:
-            # Trimmomatic 并行读取大型 gzip 时偶尔会丢失 FASTQ 记录边界，即使压缩
-            # 包、四行结构和序列/质量长度均正常。此时先完整解压并校验，再从未压缩
-            # FASTQ 重试；这只是 I/O 兼容兜底，仍然保留每一个输入 read pair。
+            # Fallback: Trimmomatic occasionally loses gzip record boundaries in parallel; retry on uncompressed FASTQ.
             with trim_log.open("a") as handle:
                 handle.write(
                     "gzip parser failed; validating and retrying all read pairs "
@@ -345,8 +328,7 @@ def process_sample(sample, args, env):
             temporary / "clean_1P.fastq", temporary / "clean_2P.fastq",
             temporary, args, env, classify_log,
         )
-        # tag 分类完成后，第一轮 Trimmomatic 文件已无后续用途。比对前将其删除，
-        # 只留下分类得到的 five-prime pairs，降低临时盘峰值占用。
+        # Remove first-round Trimmomatic outputs after tag classification to reduce peak disk usage.
         for path in temporary.glob("clean_*.fastq"):
             path.unlink(missing_ok=True)
         run([
@@ -394,7 +376,7 @@ def process_sample(sample, args, env):
 
 
 def rewrite_bedgraph(source: Path, destination: Path, aliases: dict[str, str]):
-    """只保留主染色体，并把参考中的源名称改写为模型统一的 chr 名称。"""
+    """Filter to primary chromosomes and rename to canonical chr names."""
     with source.open() as input_handle, destination.open("w") as output:
         for line in input_handle:
             name, rest = line.split("\t", 1)
@@ -404,9 +386,8 @@ def rewrite_bedgraph(source: Path, destination: Path, aliases: dict[str, str]):
 
 
 def sum_bedgraphs(inputs, output: Path, chrom_sizes: Path, env):
-    """将同一阶段已排序的样本 bedGraph 逐区间相加。"""
-    # 某些 bedtools 版本的 ``unionbedg -empty`` 在只有一个输入时返回状态 1。
-    # 单样本阶段本来就无需 union；缺失区间会被 bedGraphToBigWig 解释为 0。
+    """Sum sorted per-sample bedGraphs for one stage."""
+    # Some bedtools versions exit 1 for single-input unionbedg -empty; single sample needs no union.
     if len(inputs) == 1:
         shutil.copyfile(inputs[0], output)
         return
@@ -428,7 +409,7 @@ def sum_bedgraphs(inputs, output: Path, chrom_sizes: Path, env):
 
 
 def build_stage(stage, bams, args, env):
-    """等权平均各样本 RPM，并为当前阶段生成两个最终分链 BigWig。"""
+    """Average per-sample RPM equally and write final stranded BigWigs for a stage."""
     stage_dir = args.output_dir / stage
     stage_dir.mkdir(parents=True, exist_ok=True)
     temporary_parent = args.temp_root or args.output_dir
@@ -443,8 +424,7 @@ def build_stage(stage, bams, args, env):
             total = bam_record_count(bam, env)
             if total == 0:
                 raise RuntimeError(f"empty sample BAM in {stage}: {bam}")
-            # 阶段轨道是样本 RPM profile 的等权平均：每个样本权重为 1/n，避免把
-            # 文库深度误当作生物学权重。该样本的 plus/minus 严格共用同一分母。
+            # Equal-weight (1/n) mean of sample RPM profiles; plus/minus share the same denominator.
             scale = 1_000_000 / (len(bams) * total)
             library_sizes.append((bam.stem.split(".", 1)[0], total, scale))
             for strand, option, flag in (
@@ -487,7 +467,7 @@ def build_stage(stage, bams, args, env):
 
 
 def arguments():
-    """解析从 FASTQ 生成分链轨道所需的路径、并发与恢复参数。"""
+    """Parse paths, concurrency, and resume options for stranded track generation."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", choices=SPECIES)
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
@@ -530,7 +510,7 @@ def arguments():
 
 
 def main():
-    """调度样本级处理、阶段级合并，并在成功后清理大体积中间文件。"""
+    """Orchestrate per-sample processing, per-stage merging, and post-success cleanup."""
     args = arguments()
     if (
         args.jobs < 1 or args.threads < 2 or args.merge_threads < 1
@@ -642,8 +622,7 @@ def main():
     if args.samples_only:
         if results:
             by_run = {result[1]: result for result in results}
-            # 指定 ``--run-id`` 的小批次可能与主队列并行，用于补算排队靠后的样本。
-            # 单独保存其审计表，不能覆盖主流程维护的完整文库 manifest。
+            # Save --run-id sub-batch audits separately to avoid overwriting the main manifest.
             if args.run_id:
                 first, last = samples[0]["run_accession"], samples[-1]["run_accession"]
                 manifest = args.output_dir / "logs" / f"processing_manifest.{first}.{last}.tsv"
@@ -686,7 +665,7 @@ def main():
                 output.write(f"{sample['stage']}\t{sample['run_accession']}\n")
 
     def build_one(stage):
-        """阶段线程池任务：收集该阶段 BAM 并生成分链轨道。"""
+        """Thread-pool worker: collect stage BAMs and build stranded BigWigs."""
         print(f"BUILD STAGE {stage}", flush=True)
         return build_stage(stage, sorted(stage_bams[stage]), args, env)
 
@@ -707,8 +686,7 @@ def main():
             for run_id, total, scale in stage_results[stage]:
                 output.write(f"{stage}\t{run_id}\t{total}\t{scale:.12g}\n")
     if not args.keep_intermediates:
-        # 只有全部配置阶段都成功后，才删除大型 BAM/日志；紧凑 manifest 和最终
-        # BigWig 始终保留，避免失败时丢失可恢复的样本级结果。
+        # Delete large BAMs/logs only after all stages succeed; always keep manifests and BigWigs.
         shutil.rmtree(args.output_dir / "bam", ignore_errors=True)
         shutil.rmtree(args.output_dir / "logs", ignore_errors=True)
     print(f"COMPLETE {args.output_dir}", flush=True)

@@ -1,4 +1,4 @@
-"""训练DNA局部特征与Puffin-D全局特征融合模型。"""
+"""Train the DNA local + Puffin-D global fusion model."""
 
 import argparse
 import random

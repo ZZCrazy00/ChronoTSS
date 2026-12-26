@@ -1,4 +1,4 @@
-"""Smart-seq+5′ 调峰、信号窗口和序列窗口的可复用函数。"""
+"""Utilities for Smart-seq+5' peak calling, signal extraction, and sequence windows."""
 
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ import pyBigWig
 from tqdm import tqdm
 
 
-# 模型真正使用 2114 bp DNA 和 1000 bp profile。NPZ 在两端各多保存 16 bp，
-# 训练时可做 ±16 bp 随机平移而无需重新访问 FASTA/BigWig。
+# Pad 16 bp on each side of the 2114 bp DNA and 1000 bp profile for ±16 bp training jitter.
 INPUT_SIZE = 2114
 OUTPUT_SIZE = 1000
 JITTER_MARGIN = 16
@@ -27,7 +26,7 @@ COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 
 
 def open_bigwigs(bigwig_dir: Path, stages):
-    """按固定阶段顺序打开每个阶段的 plus/minus BigWig，并统一管理关闭。"""
+    """Open plus/minus BigWigs for all stages in order."""
     stack = ExitStack()
     handles = []
     for stage in stages:
@@ -40,7 +39,7 @@ def open_bigwigs(bigwig_dir: Path, stages):
 
 
 def write_paraclu_input(plus_bw, minus_bw, output: Path, autosomes):
-    """把非零分链 BigWig 展开为 Paraclu 所需的逐碱基、1-based 输入。"""
+    """Expand non-zero stranded BigWigs into 1-based per-base Paraclu input."""
     with output.open("w", buffering=8 * 1024 * 1024) as handle:
         for bigwig, strand in ((plus_bw, "+"), (minus_bw, "-")):
             present = bigwig.chroms()
@@ -58,7 +57,7 @@ def write_paraclu_input(plus_bw, minus_bw, output: Path, autosomes):
 def call_paraclu(stage, handles, peak_dir: Path, paraclu: Path,
                  paraclu_cut: Path, autosomes, min_value=1.0,
                  max_length=200, density_rise=2.0):
-    """为单个阶段生成输入、调用 Paraclu，并按长度与密度上升倍数裁剪。"""
+    """Run Paraclu and paraclu-cut for a single stage."""
     peak_dir.mkdir(parents=True, exist_ok=True)
     input_path = peak_dir / f"{stage}.paraclu_input.txt"
     clusters_path = peak_dir / f"{stage}.clusters.txt"
@@ -83,7 +82,7 @@ def call_paraclu(stage, handles, peak_dir: Path, paraclu: Path,
 
 
 def read_clusters(path: Path, autosomes):
-    """读取 Paraclu cluster，并将起点从 1-based 转为内部 0-based 坐标。"""
+    """Read Paraclu clusters and convert starts from 1-based to 0-based."""
     allowed = set(autosomes)
     result = []
     with path.open() as handle:
@@ -97,7 +96,7 @@ def read_clusters(path: Path, autosomes):
 
 
 def merge_intervals(intervals):
-    """在相同染色体和链内合并跨阶段重叠或首尾相接的 cluster。"""
+    """Merge overlapping or adjacent same-strand clusters across stages."""
     grouped = defaultdict(list)
     for chrom, strand, start, end in intervals:
         grouped[(chrom, strand)].append((start, end))
@@ -116,7 +115,7 @@ def merge_intervals(intervals):
 
 
 def peak_summits(clusters, bigwigs):
-    """对所有阶段同链信号求和，并取每个合并区间内的最大值作为 summit。"""
+    """Select each merged cluster's summit by max summed same-strand signal."""
     peaks = []
     for chrom, strand, start, end in tqdm(clusters, desc="peak summits", unit="peak"):
         if end <= start:
@@ -132,7 +131,7 @@ def peak_summits(clusters, bigwigs):
 
 
 def deduplicate_summits(peaks, radius=50):
-    """同染色体同链的近邻 summit 中，只保留聚合信号最高者。"""
+    """Keep the strongest summit among nearby same-strand summits."""
     grouped = defaultdict(list)
     for peak in peaks:
         grouped[peak[:2]].append(peak)
@@ -151,7 +150,7 @@ def deduplicate_summits(peaks, radius=50):
 
 
 def bigwig_window(bigwig, chrom, center):
-    """读取以 summit 为中心的 1032 bp 信号，越过染色体边界时补零。"""
+    """Extract a 1032 bp signal window centered on summit, zero-padded at edges."""
     start = int(center) - CACHE_OUTPUT // 2
     end = start + CACHE_OUTPUT
     chrom_size = bigwig.chroms(chrom)
@@ -165,7 +164,7 @@ def bigwig_window(bigwig, chrom, center):
 
 
 def extract_profiles(sites, bigwigs):
-    """提取所有阶段同链 profile；负链反向，使所有位点都按 5′ 方向对齐。"""
+    """Extract all-stage profiles oriented 5'-to-3' (reversing minus strand)."""
     profiles = np.zeros((len(sites), len(bigwigs), CACHE_OUTPUT), dtype=np.float32)
     for row, (chrom, strand, center, *_) in enumerate(
             tqdm(sites, desc="profiles", unit="site")):
@@ -177,14 +176,14 @@ def extract_profiles(sites, bigwigs):
 
 
 def load_chromosome(path: Path):
-    """读取单记录 gzip FASTA，并返回大写 DNA 字符串。"""
+    """Read a single-record gzip FASTA as an uppercase string."""
     with gzip.open(path, "rt") as handle:
         next(handle)
         return "".join(line.strip() for line in handle).upper()
 
 
 def sequence_window(sequence: str, center: int, strand: str):
-    """提取 2146 bp DNA；边界补 N，负链取反向互补。"""
+    """Extract 2146 bp DNA, N-padded at edges and reverse-complemented on minus strand."""
     start = int(center) - CACHE_INPUT // 2
     end = start + CACHE_INPUT
     window = "N" * max(0, -start) + sequence[max(0, start):min(len(sequence), end)]
@@ -193,7 +192,7 @@ def sequence_window(sequence: str, center: int, strand: str):
 
 
 def one_hot(sequence: str):
-    """将 A/C/G/T 编码为四通道 uint8；N/未知碱基保持全零。"""
+    """One-hot encode A/C/G/T as 4-channel uint8 (unknown bases all zero)."""
     channels = BASE_CHANNEL[np.frombuffer(sequence.encode("ascii"), dtype=np.uint8)]
     result = np.zeros((4, len(sequence)), dtype=np.uint8)
     valid = channels >= 0
@@ -202,7 +201,7 @@ def one_hot(sequence: str):
 
 
 def extract_sequences(sites, fasta_dir: Path):
-    """按染色体分组读取 FASTA，批量构造所有 summit 的 one-hot 序列。"""
+    """Build one-hot sequences for all summits grouped by chromosome."""
     sequences = np.zeros((len(sites), 4, CACHE_INPUT), dtype=np.uint8)
     grouped = defaultdict(list)
     for row, site in enumerate(sites):
@@ -216,7 +215,7 @@ def extract_sequences(sites, fasta_dir: Path):
 
 def save_splits(sites, profiles, fasta_dir: Path, output_dir: Path, stages,
                 val_chroms, test_chroms, source: str):
-    """按染色体切分 train/val/test，并原子化保存压缩 NPZ。"""
+    """Split sites into train/val/test by chromosome and write compressed NPZs."""
     output_dir.mkdir(parents=True, exist_ok=True)
     sequences = extract_sequences(sites, fasta_dir)
     val_chroms, test_chroms = set(val_chroms), set(test_chroms)

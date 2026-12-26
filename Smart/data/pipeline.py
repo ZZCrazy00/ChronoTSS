@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""五物种 Smart-seq+5′ 数据处理流程的统一命令行入口。
-
-具体步骤仍拆分在若干便于测试和复用的模块中，本脚本只负责参数转发以及安全清理。
-``clean`` 采用“已知中间文件白名单”，默认仅生成预览清单；只有显式传入
-``--apply`` 才会真正删除文件。
-"""
+"""Unified CLI for the five-species Smart-seq+5' pipeline and safe intermediate cleanup."""
 
 from __future__ import annotations
 
@@ -29,7 +24,7 @@ COMMANDS = {
 
 
 def allocated_bytes(path: Path) -> int:
-    """统计文件实际占用的磁盘字节数，且不沿符号链接继续遍历。"""
+    """Return disk usage in bytes without following symlinks."""
     if path.is_symlink() or path.is_file():
         return path.lstat().st_blocks * 512
     return sum(
@@ -40,20 +35,20 @@ def allocated_bytes(path: Path) -> int:
 
 
 def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
-    """列出允许清理的已知中间文件，原始数据和最终产物不会进入该列表。"""
+    """List known removable intermediates while preserving raw data and final outputs."""
     config = get_config(species)
     root = config.species_dir(data_root).resolve()
     candidates: list[tuple[Path, str]] = []
 
     def add(path: Path, reason: str):
-        """确认候选路径位于物种目录内，再加入清理列表。"""
+        """Add path to cleanup list only if it resides inside the species directory."""
         if path.exists() or path.is_symlink():
             resolved_parent = path.parent.resolve()
             if resolved_parent != root and root not in resolved_parent.parents:
                 raise RuntimeError(f"cleanup target escapes species directory: {path}")
             candidates.append((path, reason))
 
-    # 仅列出已知的调峰和临时目录，保留用户自定义的降采样数据。
+    # Only list known peak-calling and temporary directories.
     for name in (
         "paraclu_peaks", "paraclu_peaks_official_v2", "full_depth_tmp",
     ):
@@ -77,14 +72,12 @@ def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
             if path.is_file() and not path.name.endswith(".fastq.gz"):
                 add(path, "incomplete or non-FASTQ download artifact")
 
-    # STAR 索引体积很大且可由参考 FASTA 重建，因此属于可删除中间文件。
-    # 但必须保留转换后的官方 toplevel FASTA、FAI/染色体长度表和 rRNA BED：
-    # 它们共同记录实际使用的参考序列，后续审计无需再次恢复历史序列名称。
+    # STAR indices are rebuildable; keep toplevel FASTA, FAI/sizes, and rRNA BED for provenance.
     reference = config.reference_dir(data_root)
     add(reference / "star_index", "rebuildable STAR index")
     stamp = reference / "assembly_accession.txt"
     if stamp.exists() and config.ncbi_accession:
-        # 精确的 GCA 来源准备完成后，旧的通用 GCF 压缩包已被替代，可安全清理。
+        # Remove superseded GCF archive once the exact GCA assembly is ready.
         add(reference / f"{config.assembly}.fa.gz", "superseded RefSeq reference archive")
         add(reference / f"{config.assembly}.gff.gz", "superseded RefSeq annotation archive")
         add(
@@ -110,8 +103,7 @@ def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
             if path.name not in expected:
                 add(path, "stale chromosome FASTA from a superseded reference")
 
-    # 清理后的 stranded_bw 每个阶段只保留两个 BigWig 以及紧凑的 TSV 溯源表。
-    # BAM、BAI、bedGraph 和运行日志都是可重建中间产物。
+    # Keep only stranded BigWigs and TSV manifests; BAM/BAI/bedGraph/logs are rebuildable.
     stranded = root / "stranded_bw"
     if stranded.exists():
         for path in stranded.rglob("*"):
@@ -136,7 +128,7 @@ def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
         for name in ("susScr11.fa.gz", "susScr11.gff.gz", "susScr11.chrom.sizes"):
             add(root / name, "obsolete susScr11 compatibility alias")
 
-    # 若父目录已在清理列表中，不再重复列出它的子文件，避免重复统计空间。
+    # Skip children if their parent directory is already listed.
     ordered = sorted(candidates, key=lambda item: (len(item[0].parts), str(item[0])))
     result: list[tuple[Path, str]] = []
     for path, reason in ordered:
@@ -147,7 +139,7 @@ def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
 
 
 def clean(species_names: list[str], data_root: Path, apply: bool):
-    """生成清理审计表；``apply=True`` 时再按该表执行删除。"""
+    """Write cleanup audit table; delete entries only when apply=True."""
     all_targets = []
     for species in species_names:
         all_targets.extend(
@@ -173,7 +165,7 @@ def clean(species_names: list[str], data_root: Path, apply: bool):
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
-    # 删除 stranded_bw 下清理后留下的空目录，但不会删除仍含最终文件的阶段目录。
+    # Remove empty subdirectories left under stranded_bw.
     for species in species_names:
         stranded = get_config(species).species_dir(data_root) / "stranded_bw"
         if stranded.exists():
@@ -187,7 +179,7 @@ def clean(species_names: list[str], data_root: Path, apply: bool):
 
 
 def arguments():
-    """解析统一入口参数，并保留子脚本参数供后续原样转发。"""
+    """Parse top-level arguments and forward remaining flags to subcommands."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=(*COMMANDS, "clean"))
     parser.add_argument("species", choices=(*SPECIES, "all"))
@@ -200,7 +192,7 @@ def arguments():
 
 
 def main():
-    """执行清理，或将命令转发到对应的单步骤脚本。"""
+    """Run cleanup or dispatch to the requested pipeline step."""
     args, remainder = arguments()
     if args.command == "clean":
         if remainder:

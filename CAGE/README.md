@@ -1,12 +1,13 @@
-# Zebrafish CAGE workflow
+# Zebrafish CAGE Workflow
 
-We used the 12-stage zebrafish CAGE time course from [Nepal et al., Genome Research](https://doi.org/10.1101/gr.153692.112). The [raw reads](https://www.ncbi.nlm.nih.gov/sra/?term=SRA055273) and [processed tracks](http://zeprome.genereg.net/downloads/danRer7/) are available from the original study. Please cite the data producers.
+12-stage zebrafish embryogenesis CAGE time course from [Nepal et al., *Genome Research*](https://doi.org/10.1101/gr.153692.112) ([SRA055273](https://www.ncbi.nlm.nih.gov/sra/?term=SRA055273), [BigWigs](http://zeprome.genereg.net/downloads/danRer7/)). Please cite the original study.
 
-**Train a new model before predicting.** ChronoTSS learns separate outputs for each stage. The bundled mammalian checkpoints have six or seven stages. They cannot predict these 12 zebrafish stages by relabeling channels. Reuse frozen Puffin-D and train the ChronoTSS network on the CAGE targets. The commands below use the current ChronoTSS trainer and a fixed chromosome split. They do not reproduce a historical cross-validation run.
+> [!IMPORTANT]
+> **Train a new model before predicting.** The bundled 6- and 7-stage mammalian checkpoints do not match these 12 zebrafish stages. Reuse frozen Puffin-D and train ChronoTSS on the CAGE targets using the fixed chromosome split below (not a reproduction of a historical cross-validation run).
 
-## Prepare the data
+## 1. Prepare Data
 
-Run from the repository root on Linux. Install [Paraclu](https://gitlab.com/mcfrith/paraclu) and make both `paraclu` and `paraclu-cut` available on PATH.
+Run from the repository root on **Linux** with [Paraclu](https://gitlab.com/mcfrith/paraclu) (`paraclu` and `paraclu-cut`) on `PATH`:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -15,22 +16,16 @@ python CAGE/call_peak.py
 python CAGE/prepare_data.py
 ```
 
-The downloader checks 24 strand-specific CAGE BigWigs against [SHA-256 checksums](tracks.sha256) and verifies the [UCSC danRer7 reference](https://hgdownload.soe.ucsc.edu/goldenPath/danRer7/bigZips/) against its published MD5. The prim6 tracks are the combined tracks. Do not add the replicates a second time. If you already have the three processed NPZ files, put them under `data/CAGE/input_data/` and skip peak calling and window preparation. Feature extraction still requires `data/CAGE/raw/danRer7.2bit`.
+- **Checksums**: `download.py` verifies all 24 stranded BigWigs against [tracks.sha256](tracks.sha256) (using combined `prim6` tracks) and `danRer7.2bit` against UCSC's MD5.
+- **Precomputed NPZs**: If you already have `{train,val,test}_data_2114bp.npz`, place them in `data/CAGE/input_data/` and skip `call_peak.py` and `prepare_data.py` (`data/CAGE/raw/danRer7.2bit` is still needed for feature extraction).
+- **Stages** (defined in [call_peak.py](call_peak.py)):
+  `unfertilized.egg`, `fertilized.egg`, `64cells`, `512cells`, `high`, `oblong`, `sphere.dome`, `30p.dome`, `shield`, `somites`, `prim6`, `prim20`.
+- **Peaks & splits**: Paraclu runs per stage/strand (`min_value=1`, `max_length=200`, `density_rise=2`); summits are chosen by max summed same-strand signal and deduplicated within 50 bp. Splits: `chr10` (val), `chr8`/`chr9` (test), remaining chromosomes (train).
+- **Conventions**: CAGE NPZ `center` is **1-based** (BED: `start = center - 1, end = center`; mammalian Smart NPZs are 0-based). Arrays include 16 bp jitter margins on each side; minus-strand DNA is reverse-complemented and profiles reversed. Output `rpm` follows the units of the input BigWigs.
 
-The stage order is defined in [call_peak.py](call_peak.py) and saved in each NPZ.
+## 2. Quick Software Check (10 Real Sites)
 
-```text
-unfertilized.egg  fertilized.egg  64cells  512cells  high  oblong
-sphere.dome       30p.dome        shield   somites   prim6 prim20
-```
-
-Paraclu runs per stage and strand with minimum value 1, maximum length 200 and density rise 2. For each distinct interval we select the maximum same-strand signal summed over stages. We group consecutive same-strand summits less than 50 bp apart and keep the strongest in each group. The candidate set uses observed tracks across stages, so evaluation measures prediction at supplied sites. Chromosome 10 is for validation, chromosomes 8 and 9 for testing and all remaining chromosomes for training.
-
-The CAGE NPZ field `center` is **one-based**. Convert to BED with `start = center - 1` and `end = center`. The mammalian Smart archives use zero-based centers. Both store oriented sequence and signal with 16 extra bases on each side for training jitter. The model uses 2,114 bp of DNA, 1,000 aligned Puffin-D feature positions and 1,000 output positions. Minus-strand windows are reverse-complemented and their profiles reversed. Signal is taken from the supplied BigWigs. Model output fields named `rpm` follow the units of the training signal.
-
-## Quick check on ten real sites
-
-This check uses six training, two validation and two test sites, with both strands in each split. Use it only to verify software. It requires the processed NPZ files and reference. The first feature run downloads Puffin-D. For offline use add `--puffin /path/to/puffin_D.pth` to feature extraction and prediction.
+Uses 6 train / 2 val / 2 test sites (both strands per split) for pipeline verification only. Add `--puffin /path/to/puffin_D.pth` for offline runs.
 
 ```bash
 python CAGE/example.py
@@ -39,11 +34,11 @@ python train_cached.py --data-dir work/cage_example --epochs 1 --batch-size 2 --
 python predict.py --model-dir work/cage_check --fasta work/cage_example/query.fa --out work/cage_predictions
 ```
 
-Check `work/cage_predictions/predictions.tsv` for 12 stage rows and `profile_000000.npz` for the 12 × 1,000 profiles.
+Verify `work/cage_predictions/predictions.tsv` (12 stage rows) and `profile_000000.npz` (12 × 1,000 profiles).
 
-## Train on all sites and predict new sites
+## 3. Full Training and Prediction
 
-Use a fresh output directory and a machine with enough RAM to load the split arrays. The example assumes an allocated CUDA device. Use `--device cpu` for CPU execution. Run feature extraction once. Use `--splits val test` to compute only missing splits.
+Run on a machine with enough RAM to load all splits (use `--device cpu` if no GPU is available; use `--splits val test` to extract only missing splits):
 
 ```bash
 python CAGE/features.py --device cuda:0 --batch-size 4
@@ -51,4 +46,4 @@ python train_cached.py --data-dir data/CAGE/input_data --device cuda:0 --out wor
 python predict.py --model-dir work/cage_model --fasta sites.fa --out work/cage_full_predictions
 ```
 
-Provide 100 kb forward genomic FASTA windows centered on your sites. Use `--strand -` for minus-strand input or `--bed sites.bed --genome danRer7.fa` in place of `--fasta sites.fa` for mixed strands. Use a matching FASTA assembly for BED input. Training computes normalization on the training split, selects the checkpoint on validation loss and exports the stage labels, normalization and weights together. For another assay or stage order, follow the [custom training tutorial](../docs/workflow.md) with your own matched profiles.
+Supply 100 kb forward-strand FASTA windows (add `--strand -` for minus strand), or `--bed sites.bed --genome danRer7.fa` for mixed strands. For other assays or custom stage orders, see [docs/workflow.md](../docs/workflow.md).

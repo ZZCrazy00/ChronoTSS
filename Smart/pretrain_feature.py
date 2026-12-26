@@ -1,4 +1,4 @@
-"""提取与多物种TSS/Paraclu位点逐位置对齐的Puffin-D中心隐藏特征。"""
+"""Extract Puffin-D hidden features aligned to TSS/Paraclu sites."""
 
 import argparse
 import gzip
@@ -53,7 +53,7 @@ def resize_layer(input_channels, output_channels, scale, downsample):
 
 
 class PuffinD(nn.Module):
-    """与官方Puffin-D checkpoint兼容的两轮U-Net。"""
+    """Two-pass U-Net compatible with official Puffin-D checkpoints."""
 
     def __init__(self):
         super().__init__()
@@ -143,7 +143,7 @@ def extract_split(split, args, model, device):
     channel_square = np.zeros(64, dtype=np.float64)
     channel_count = 0
 
-    # 按染色体处理，但仍写回原始行号；随机背景样本不会造成FASTA反复解压。
+    # Process by chromosome to avoid repeated FASTA decompression, then scatter back.
     order = np.argsort(chroms, kind="stable")
     current_chrom, sequence = None, None
     with torch.inference_mode():
@@ -167,7 +167,7 @@ def extract_split(split, args, model, device):
                 channel_count += values.shape[0] * values.shape[2]
 
     output = args.data_dir / f"{split}_puffin_d_features_2114bp.npz"
-    # Puffin隐藏特征体积很大；不压缩可显著缩短写入和训练加载时间。
+    # Save uncompressed for faster writes and training loads.
     np.savez(
         output, puffin_hidden=features, chrom=chroms, center=centers, strand=strands,
         jitter_margin=margin, feature_size=feature_size,

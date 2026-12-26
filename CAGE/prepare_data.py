@@ -23,7 +23,7 @@ for channel, base in enumerate(b"ACGTacgt"):
 
 
 def read_clusters(peak_dir):
-    """读取所有 stage 的 strand-specific Paraclu cluster 并取并集。"""
+    """Load the union of strand-specific Paraclu clusters across all stages."""
     clusters = set()
     for stage in tqdm(STAGES, desc="读取 peak", unit="stage"):
         with (peak_dir / f"{stage}_clusters.cut.txt").open() as handle:
@@ -36,7 +36,7 @@ def read_clusters(peak_dir):
 
 
 def assign_summits(clusters, bigwigs):
-    """在每个 cluster 内，以同链 12-stage 聚合信号最强的位置作为 summit。"""
+    """Select each cluster's summit using max 12-stage summed same-strand signal."""
     grouped = defaultdict(list)
     for chrom, strand, start, end in clusters:
         grouped[(chrom, strand)].append((start - 1, end))  # Paraclu 1-based -> BED-like
@@ -68,7 +68,7 @@ def assign_summits(clusters, bigwigs):
 
 
 def deduplicate_peaks(peaks, radius):
-    """同一染色体、同一链的邻近 summit 中保留聚合信号最强者。"""
+    """Merge nearby same-strand summits within radius, keeping the strongest."""
     grouped = defaultdict(list)
     for peak in peaks:
         grouped[peak[:2]].append(peak)
@@ -108,7 +108,7 @@ def one_hot(sequence):
 
 
 def fill_profiles(bigwig, chrom, strand, positions, rows, y, stage):
-    """批量读取一个染色体，并把同链信号写入所有 peak 的转录方向窗口。"""
+    """Fill strand-oriented signal profiles for all peaks on one chromosome."""
     half = CACHE_OUTPUT_SIZE // 2
     chrom_length = bigwig.chroms()[chrom]
     query_start = max(0, int(positions[0]) - half)

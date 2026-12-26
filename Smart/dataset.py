@@ -1,4 +1,4 @@
-"""数据读取、训练jitter和Puffin-D标准化。"""
+"""Dataset loading, training jitter, and Puffin-D normalization."""
 
 import random
 
@@ -81,7 +81,7 @@ def load_dataset(data_dir, split, jitter_bp=0, jitter_fraction=0.0):
 
 
 def puffin_statistics(features, cache_path):
-    """只使用训练集统计每个Puffin通道的均值和标准差。"""
+    """Compute per-channel Puffin mean and std on the training split."""
     if cache_path.exists():
         with np.load(cache_path) as data:
             source_shape = tuple(data["source_shape"]) if "source_shape" in data else ()

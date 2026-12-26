@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""为指定物种调用 Paraclu，并构建可直接用于模型的 NPZ。"""
+"""Run Paraclu peak calling for a species and build model-ready NPZ splits."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ DEFAULT_TOOLS = Path("/usr/local/bin")
 
 
 def arguments():
-    """解析调峰阈值、输入输出目录和染色体切分参数。"""
+    """Parse peak-calling thresholds, paths, and chromosome split options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", choices=SPECIES)
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
@@ -38,7 +38,7 @@ def arguments():
 
 
 def main():
-    """执行逐阶段调峰、跨阶段 peak union、summit 定位和模型窗口提取。"""
+    """Run per-stage peak calling, cross-stage union, summit assignment, and window extraction."""
     args = arguments()
     config = get_config(args.species)
     species_dir = config.species_dir(args.data_root)
@@ -58,8 +58,7 @@ def main():
 
     stack, bigwigs = open_bigwigs(args.bigwig_dir, config.stages)
     with stack:
-        # 每个阶段独立调峰，再合并所有阶段的 cluster，确保弱阶段特异位点不会
-        # 因先把阶段信号混合而丢失。
+        # Call peaks per stage before taking the union so weak stage-specific sites are preserved.
         clusters = []
         for stage, handles in zip(config.stages, bigwigs):
             path = call_paraclu(

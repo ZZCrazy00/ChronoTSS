@@ -1,4 +1,4 @@
-"""使用局部交叉注意力融合 DNA BPNet 与 Puffin-D 特征。"""
+"""Fuse local BPNet DNA features with Puffin-D features via local cross-attention."""
 
 import torch
 import torch.nn as nn
@@ -20,7 +20,7 @@ def norm(channels):
 
 
 class DilatedResidual(nn.Module):
-    """使用 GroupNorm 的膨胀残差卷积块。"""
+    """Dilated residual conv block with GroupNorm."""
 
     def __init__(self, channels, dilation, dropout):
         super().__init__()
@@ -36,7 +36,7 @@ class DilatedResidual(nn.Module):
 
 
 class DNAEncoder(nn.Module):
-    """BPNet 编码器，并保留多种感受野的中间特征。"""
+    """BPNet encoder returning multi-scale skip features."""
 
     def __init__(self, input_channels, input_size, channels, layers, dropout):
         super().__init__()
@@ -70,7 +70,7 @@ class DNAEncoder(nn.Module):
 
 
 class LocalCrossAttention(nn.Module):
-    """每个 DNA 位置只关注同位置附近的 Puffin 特征，避免 L×L 全局注意力。"""
+    """Local windowed cross-attention from DNA queries to nearby Puffin keys/values."""
 
     def __init__(self, channels, heads=4, window=33, dropout=0.1):
         super().__init__()
@@ -92,7 +92,7 @@ class LocalCrossAttention(nn.Module):
         query = self.query(dna).view(batch, self.heads, self.head_dim, length)
         query = query.permute(0, 1, 3, 2)
 
-        # 提取33bp窗口
+        # Extract local 33 bp windows.
         padding = self.window // 2
         key = F.pad(self.key(puffin), (padding, padding)).unfold(-1, self.window, 1)
         value = F.pad(self.value(puffin), (padding, padding)).unfold(-1, self.window, 1)
@@ -101,7 +101,7 @@ class LocalCrossAttention(nn.Module):
         score = torch.einsum("bhld,bhlwd->bhlw", query, key) / self.head_dim ** 0.5
         score = score + self.relative_bias.view(1, self.heads, 1, self.window)
 
-        # 仅允许每个 DNA 位置关注同位置附近的 Puffin 特征
+        # Mask out-of-bounds padded positions.
         valid = F.pad(
             torch.ones(1, 1, length, device=dna.device),
             (padding, padding),
@@ -114,7 +114,7 @@ class LocalCrossAttention(nn.Module):
 
 
 class BPNetPuffinAttention(nn.Module):
-    """BPNet 局部 DNA 表示作为 query，Puffin-D 作为 key/value。"""
+    """Local DNA BPNet queries attending to Puffin-D context keys/values."""
 
     def __init__(
         self, input_channels=4, puffin_channels=None, num_stages=12,

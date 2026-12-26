@@ -1,11 +1,4 @@
-"""评估任意两个物种的已训练模型在同物种与跨物种测试集上的表现。
-
-跨物种比较默认自动使用两个物种中全部可对齐的发育阶段。因此 mouse/rabbit
-会自动选出 5 个无歧义阶段，pig/cow 则使用全部 7 个对应阶段。
-
-另一个容易被忽略的细节是 Puffin-D 标准化：测试任意目标物种时，始终使用模型
-训练物种训练集的均值和标准差，避免用目标测试域的信息重新校准输入。
-"""
+"""Evaluate trained models on within-species and cross-species test sets using training-domain Puffin-D stats."""
 
 from __future__ import annotations
 
@@ -29,23 +22,23 @@ from trainer import run_epoch
 HERE = Path(__file__).resolve().parent
 PROJECT_ROOT = HERE.parent
 DEFAULT_SPECIES = ("mouse", "rabbit")
-# 保留旧导入名，使已有脚本仍可运行；新流程使用 --species。
+# Keep legacy import alias for compatibility; new workflows use --species.
 SPECIES = DEFAULT_SPECIES
 DEFAULT_COMMON_STAGES = ("Oocyte", "Zygote", "4-cell", "8-cell", "16-cell")
 STAGE_EQUIVALENTS = {
-    # pig/cow 论文阶段含义相同，原数据只有单复数拼写差异。
+    # Map singular/plural spelling variants between pig and cow stages.
     "5-8cell": "5-8cells",
 }
 
 
 def canonical_stage(stage: str) -> str:
-    """返回用于跨物种对齐的阶段名。"""
+    """Return canonical stage name for cross-species alignment."""
 
     return STAGE_EQUIVALENTS.get(stage, stage)
 
 
 def infer_common_stages(stage_labels) -> tuple[str, ...]:
-    """按第一个物种的时间顺序推断全部物种的共有阶段。"""
+    """Infer common stages across species in the first species' chronological order."""
 
     label_sets = [
         {canonical_stage(stage) for stage in labels}
@@ -66,7 +59,7 @@ def infer_common_stages(stage_labels) -> tuple[str, ...]:
 
 
 def read_stage_labels(data_dir: Path, split: str = "train") -> tuple[str, ...]:
-    """只读取很小的 stages 元数据，不加载 NPZ 中的大型 X/Y 数组。"""
+    """Read only the small stages metadata without loading X/Y arrays."""
     path = data_dir / f"{split}_data_2114bp.npz"
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -79,12 +72,7 @@ def read_stage_labels(data_dir: Path, split: str = "train") -> tuple[str, ...]:
 def read_model_stage_labels(
     checkpoint: Path, data_stages: tuple[str, ...],
 ) -> tuple[str, ...]:
-    """返回 checkpoint 原始输出通道对应的规范阶段名。
-
-    处理后的 NPZ 始终采用当前规范顺序，但历史 checkpoint 可能是在旧通道顺序下
-    训练的。优先根据训练配置中的 canonical permutation 还原其原始输出顺序，
-    避免把旧模型的 Morula 输出误当成 5-8cells。原始 GEO 标题不会向下游传播。
-    """
+    """Return canonical stage names for raw checkpoint output channels (restoring legacy permutations)."""
 
     config_path = checkpoint.parent / "config.json"
     if not config_path.is_file():
@@ -125,7 +113,7 @@ def read_model_stage_labels(
 def stage_indices(
     available: tuple[str, ...], requested: tuple[str, ...], species: str,
 ) -> tuple[int, ...]:
-    """把阶段名转换成通道下标，允许已登记的纯拼写别名。"""
+    """Map stage names to channel indices, accepting registered spelling aliases."""
 
     normalized_available = tuple(canonical_stage(stage) for stage in available)
     normalized_requested = tuple(canonical_stage(stage) for stage in requested)
@@ -145,7 +133,7 @@ def stage_indices(
 
 
 class StageSubsetDataset(Dataset):
-    """保留原数据的 DNA/Puffin 输入，只选取指定的 CAGE 阶段通道。"""
+    """Keep DNA/Puffin inputs and select only the requested stage channels."""
 
     def __init__(self, dataset: Dataset, indices: tuple[int, ...], stages):
         self.dataset = dataset
@@ -164,7 +152,7 @@ class StageSubsetDataset(Dataset):
 
 
 class StageSubsetModel(nn.Module):
-    """从源物种模型输出中选取与目标标签相对应的阶段。"""
+    """Select source model output channels matching target stage labels."""
 
     def __init__(self, model: nn.Module, indices: tuple[int, ...]):
         super().__init__()
@@ -196,7 +184,7 @@ def make_loader(dataset, args, shuffle=False):
 
 
 def load_training_statistics(path: Path, device: torch.device):
-    """读取训练物种的 Puffin-D 统计量，绝不使用测试物种统计量。"""
+    """Load Puffin-D stats from the training species (never the test species)."""
     if not path.is_file():
         raise FileNotFoundError(
             f"找不到训练集 Puffin-D 统计量: {path}；请先运行对应物种训练流程"
@@ -218,7 +206,7 @@ def load_source_model(
     sample_dataset,
     device: torch.device,
 ):
-    """按照 checkpoint 同目录的训练配置重建模型。"""
+    """Reconstruct the model from config.json alongside the checkpoint."""
     config_path = checkpoint.parent / "config.json"
     if not checkpoint.is_file():
         raise FileNotFoundError(checkpoint)
@@ -251,7 +239,7 @@ def load_source_model(
 
 
 def metrics_dict(losses, metrics):
-    """转换为可直接写入 JSON 的 Python 标量。"""
+    """Convert values to JSON-serializable Python scalars."""
     return {
         "total_loss": float(losses[0]),
         "profile_loss": float(losses[1]),
@@ -373,7 +361,7 @@ def main():
         for species in species_pair
     }
 
-    # 每个目标测试集只加载一次；StageSubsetDataset 负责通道重排。
+    # Load each target test set once; StageSubsetDataset handles channel reordering.
     test_datasets = {}
     test_loaders = {}
     for species in species_pair:
@@ -387,7 +375,7 @@ def main():
     results = {}
     for source_species in species_pair:
         checkpoint = checkpoints[source_species]
-        # 两个物种输入维度相同，任选已加载测试集用于模型结构校验。
+        # Both species share input dimensions; use any loaded test set for shape validation.
         model, _config = load_source_model(
             checkpoint, len(model_stages[source_species]),
             test_datasets[source_species], args.device_obj,

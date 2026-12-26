@@ -1,9 +1,4 @@
-"""合并任意两个物种的数据训练一个模型，并分别评估两个测试集。
-
-默认自动使用两个物种中全部可明确对齐的阶段。训练集和验证集分别直接拼接，
-每个样本每个 epoch 使用一次，因此两个物种按实际位点数贡献损失。
-Puffin-D 标准化参数仅由两个物种的训练集联合统计得到。
-"""
+"""Jointly train on two species over shared stages and evaluate each test set separately."""
 
 from __future__ import annotations
 
@@ -34,7 +29,7 @@ from trainer import append_csv, run_epoch
 
 
 class CombinedDataset(ConcatDataset):
-    """带模型输入/输出维度信息的 ConcatDataset。"""
+    """ConcatDataset exposing model input/output shape metadata."""
 
     def __init__(self, datasets):
         super().__init__(datasets)
@@ -67,11 +62,7 @@ def make_loader(dataset, args, shuffle=False):
 def pooled_puffin_statistics(
     train_datasets, data_dirs, cache_path: Path, species_pair,
 ):
-    """由各训练集的一阶/二阶矩精确合并出联合标准化参数。
-
-    单物种缓存中的统计量都来自完整训练集。根据位置数加权合并均值和二阶矩，与把
-    两个大型数组真正拼接后再统计等价，但不产生额外的数十 GB 临时数组。
-    """
+    """Combine per-species training mean/std via weighted first and second moments without concatenating arrays."""
     means, seconds, weights, source_shapes = [], [], [], []
     for species in species_pair:
         raw_dataset = train_datasets[species].dataset
@@ -177,7 +168,7 @@ def parse_args():
 
 
 def build_datasets(args, requested_stages, species_pair):
-    """加载两个物种，并按同一阶段顺序构造 train/val/test。"""
+    """Load two species and build aligned train/val/test splits."""
     data_dirs = {
         species: args.data_root / species / "input_data" for species in species_pair
     }
@@ -421,7 +412,7 @@ def main():
     print(json.dumps(result, indent=2, ensure_ascii=False))
     print(f"结果已保存: {result_path}", flush=True)
 
-    # 正常完成后仅保留最佳权重；last_state.pt 只用于处理中断后的续训。
+    # Keep only the best checkpoint on completion; last_state.pt is only for resuming.
     last_state.unlink(missing_ok=True)
 
 

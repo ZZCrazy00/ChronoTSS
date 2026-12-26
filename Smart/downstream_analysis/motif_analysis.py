@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""五物种端到端 EIG 归因与 TF-MoDISco motif discovery。
-
-1. 逐位点解释指定阶段的预测 log-total count，默认使用全部测试位点。
-2. 将中心 2114 bp DNA 嵌回固定的 100 kb 基因组侧翼，动态运行冻结的 Puffin-D。
-3. 对 25 条 dinucleotide-shuffle 背景分别计算 26 点 IG，投影后平均。
-4. 保存中央 1000 bp hypothetical scores，再用 TF-MoDISco 发现正/负 patterns。
-
-保留阶段通道映射、缓存一致性检查、完整性诊断和参数匹配的断点续算。
-默认分析 Oocyte/16-cell；--all-stages 分析全部阶段。
-仅需 motif discovery 时使用 --steps modisco，复用已完成的 EIG。
-旧 DeepLIFT、固定 Puffin、Tomtom、FiNeMo 和匹配汇总保存在
-motif_analysis_legacy.py，不属于此入口。
-
-"""
+"""Five-species end-to-end EIG attribution and TF-MoDISco motif discovery."""
 
 from __future__ import annotations
 
@@ -50,7 +37,7 @@ from captum.attr import IntegratedGradients
 from numpy.lib.format import open_memmap
 from tqdm import tqdm
 
-# 直接以 ``python Smart/downstream_analysis/motif_analysis.py`` 运行时，Smart 会自动位于 sys.path。
+# Smart is added to sys.path automatically when run as a script.
 from cross_test import (
     load_source_model,
     load_training_statistics,
@@ -75,7 +62,7 @@ from species_config import get_config  # noqa: E402
 
 ALL_SPECIES = ("mouse", "rabbit", "macaque", "pig", "cow")
 DEFAULT_STAGE_GROUPS = ("Oocyte", "16-cell")
-# Oocyte 和 16-cell 保持原来的索引，确保断点续跑时随机背景与历史结果一致。
+# Keep original indices for Oocyte and 16-cell so resume RNG backgrounds remain reproducible.
 STAGE_GROUPS = (
     "Oocyte",
     "16-cell",
@@ -140,7 +127,7 @@ PIPELINE_STEPS = ("attribution", "modisco")
 
 @dataclass(frozen=True)
 class ModelShape:
-    """只提供 load_source_model 重建网络所需的形状信息。"""
+    """Minimal shape metadata required by load_source_model."""
 
     input_shape: tuple[int, int]
     puffin_shape: tuple[int, int]
@@ -149,7 +136,7 @@ class ModelShape:
 
 @dataclass
 class TestArrays:
-    """单个物种测试集的模型输入和坐标元数据。"""
+    """Model inputs and coordinate metadata for one species test set."""
 
     dna: np.ndarray
     puffin: np.ndarray
@@ -212,7 +199,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--modisco-exe", type=Path, default=PROJECT_ROOT / "tools/tfmodisco-lite/modisco"
     )
-    # 兼容既有 EIG 调度器的参数；不再提供其他归因方法或汇总步骤。
+    # Keep flags compatible with existing EIG schedulers.
     parser.add_argument(
         "--attribution-method", choices=("eig",), default="eig", help=argparse.SUPPRESS
     )
@@ -235,7 +222,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def executable(path: Path, name: str) -> Path:
-    """解析显式路径或 PATH 中的可执行程序。"""
+    """Resolve an executable from an explicit path or PATH."""
 
     if path.is_file() and os.access(path, os.X_OK):
         return path.resolve()
@@ -246,7 +233,7 @@ def executable(path: Path, name: str) -> Path:
 
 
 def atomic_json(path: Path, value: dict) -> None:
-    """原子写 JSON；临时文件名包含随机后缀，支持多物种并行运行。"""
+    """Atomically write JSON using a unique temp filename for parallel runs."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
@@ -267,7 +254,7 @@ def atomic_json(path: Path, value: dict) -> None:
 
 
 def write_tsv(path: Path, rows: Sequence[dict], columns: Sequence[str]) -> None:
-    """原子写 TSV；使用唯一临时文件避免并行汇总时互相覆盖。"""
+    """Atomically write TSV using a unique temp filename."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
@@ -304,7 +291,7 @@ def natural_pattern_key(name: str) -> tuple[str, int]:
 
 
 def dinucleotide_shuffle(one_hot: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """保持二核苷酸组成打乱序列；N 碱基作为第五种字符参与。"""
+    """Dinucleotide-preserving shuffle treating N as a fifth symbol."""
 
     encoded = np.where(one_hot.sum(0) > 0, one_hot.argmax(0), 4)
     successors = []
@@ -312,7 +299,7 @@ def dinucleotide_shuffle(one_hot: np.ndarray, rng: np.random.Generator) -> np.nd
         indices = np.flatnonzero(encoded[:-1] == base) + 1
         indices = indices.copy()
         if len(indices) > 1:
-            # 保留最后一条边可保证 Euler walk 不被破坏。
+            # Keep the last edge intact to preserve the Eulerian walk.
             rng.shuffle(indices[:-1])
         successors.append(indices)
 
@@ -332,7 +319,7 @@ def dinucleotide_shuffle(one_hot: np.ndarray, rng: np.random.Generator) -> np.nd
 
 
 class GenomeWindowCache:
-    """缓存少量测试染色体，并生成与 Puffin-D 训练一致的定向 100 kb 窗口。"""
+    """Cache test chromosomes and extract oriented 100 kb windows matching Puffin-D training."""
 
     def __init__(self, fasta_dir: Path, max_chromosomes: int = 2) -> None:
         self.fasta_dir = Path(fasta_dir)
@@ -439,7 +426,7 @@ def check_environment(args: argparse.Namespace) -> list[dict]:
 
 
 def load_test_arrays(context: dict, max_sites: int) -> TestArrays:
-    """读取测试 DNA、缓存特征及坐标，不把大型 Y 标签读入内存。"""
+    """Load test DNA, cached features, and coordinates without loading Y."""
 
     data_dir: Path = context["data_dir"]
     with np.load(data_dir / "test_data_2114bp.npz") as data:
@@ -492,7 +479,7 @@ def prepare_common_inputs(
     arrays: TestArrays,
     window: int,
 ) -> Path:
-    """保存各阶段共用的中央序列和原始测试位点索引。"""
+    """Save shared central sequences and original test indices."""
 
     species_dir.mkdir(parents=True, exist_ok=True)
     one_hot_path = species_dir / f"one_hot_{window}bp.npy"
@@ -639,7 +626,7 @@ def explain_stage(
     puffin_checkpoint_sha256: str | None,
     stage_group: str,
 ) -> None:
-    """对一个物种、一个阶段的全部测试位点计算指定方法的归因。"""
+    """Compute attributions across all test sites for one species and stage."""
     species = context["species"]
     stage = context["selected"][stage_group]
     analysis_dir = args.output_dir / species / stage_group
@@ -860,7 +847,7 @@ PATTERN_COLUMNS = (
 
 
 def export_patterns_and_meme(modisco_h5: Path, analysis_dir: Path) -> list[dict]:
-    """导出唯一 motif ID 的 MEME 文件，避免正/负 metacluster 同名冲突。"""
+    """Export MEME motifs with unique IDs across pos/neg metaclusters."""
 
     rows = []
     matrices: list[tuple[str, np.ndarray]] = []

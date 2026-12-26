@@ -1,4 +1,4 @@
-"""最终版BPNet+Puffin-D模型的联合训练与评估。"""
+"""Joint training and evaluation for the BPNet + Puffin-D model."""
 
 import csv
 import json
@@ -125,7 +125,7 @@ def history_state(path):
 
 
 def run_experiment(args, datasets, loaders, device, mean, std):
-    """按照最佳消融实验设置联合训练，并支持中断后精确续训。"""
+    """Run joint training with exact checkpoint resume support."""
     train = datasets["train"]
     input_channels, input_size = train.input_shape
     puffin_channels, puffin_size = train.puffin_shape

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""分层校验精简后保留的 Smart-seq+5′ 数据产物。
-
-验证从配置、原始 FASTQ、参考、轨道、模型输入到 Puffin 特征逐级递进。对大型
-NPZ 默认只读取 NPY 头部取得 shape，避免校验时把全部数组载入内存。
-"""
+"""Tiered validation for retained Smart-seq+5' pipeline artifacts."""
 
 from __future__ import annotations
 
@@ -26,13 +22,13 @@ LEVELS = {"config": 0, "raw": 1, "reference": 2, "tracks": 3, "input": 4, "featu
 
 
 def require(condition, message):
-    """统一的断言接口，用可读错误信息替代裸 ``assert``。"""
+    """Assert condition with a descriptive error message."""
     if not condition:
         raise RuntimeError(message)
 
 
 def array_shape(path: Path, key: str):
-    """直接读取 NPZ 内指定 NPY 成员的头部，不加载数组主体。"""
+    """Read an NPY member header inside an NPZ without loading the array."""
     with zipfile.ZipFile(path) as archive, archive.open(f"{key}.npy") as handle:
         version = np.lib.format.read_magic(handle)
         if version == (1, 0):
@@ -43,7 +39,7 @@ def array_shape(path: Path, key: str):
 
 
 def expected_chromosomes(config, data_root: Path):
-    """从 primary sizes（优先）或逐染色体 FASTA 推导模型染色体集合。"""
+    """Infer model chromosomes from primary sizes or per-chromosome FASTAs."""
     sizes = config.primary_sizes_path(data_root)
     if sizes.exists():
         with sizes.open() as handle:
@@ -53,14 +49,14 @@ def expected_chromosomes(config, data_root: Path):
 
 
 def configured_samples(config, data_root: Path):
-    """返回样本清单中能被当前物种阶段配置识别的记录。"""
+    """Return manifest records matching configured species stages."""
     with config.runs_path(data_root).open(newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
     return [row for row in rows if parse_stage(config, row["sample_title"]) is not None]
 
 
 def validate_raw(config, data_root: Path):
-    """检查清单中的每个 FASTQ 是否存在，且压缩字节数与声明一致。"""
+    """Verify each manifest FASTQ exists and matches its expected compressed size."""
     fastq_dir = config.species_dir(data_root) / "raw_fastq/fastq"
     manifest = config.species_dir(data_root) / "raw_fastq/fastq_manifest.tsv"
     expected = {}
@@ -76,8 +72,7 @@ def validate_raw(config, data_root: Path):
                 for url, size in zip(urls, sizes):
                     expected[url.rsplit("/", 1)[-1]] = int(size)
     require(expected, f"no FASTQ manifest records for {config.key}")
-    # mouse 有一个已记录的重建 gzip：解压后的 FASTQ 有效，但容器字节数/MD5 与
-    # ENA 原压缩包不同。effective manifest 保存这个经确认替代文件的校验和。
+    # Mouse has one rebuilt gzip with valid reads but a different container checksum; recorded in effective manifest.
     effective = {}
     effective_path = config.species_dir(data_root) / "raw_fastq/fastq_md5_effective.txt"
     if effective_path.exists():
@@ -104,7 +99,7 @@ def validate_raw(config, data_root: Path):
 
 
 def validate_reference(config, data_root: Path, star_index: Path | None = None):
-    """校验模型染色体 FASTA，并在索引存在时核对完整参考 + ERCC 字典。"""
+    """Validate model chromosome FASTAs and full reference + ERCC dictionary."""
     directory = config.chromosomes_dir(data_root)
     fastas = sorted(directory.glob("chr*.fa.gz"))
     primary_sizes = config.primary_sizes_path(data_root)
@@ -166,7 +161,7 @@ def validate_reference(config, data_root: Path, star_index: Path | None = None):
 
 
 def validate_official_downloads(config, data_root: Path):
-    """校验官方 GEO count 文件、压缩包及每个阶段的 BothStrands BigWig。"""
+    """Validate official GEO count files, archives, and BothStrands BigWigs."""
     species_dir = config.species_dir(data_root)
     prefix = f"GSE225056_{config.title_prefix}"
     count_path = species_dir / f"{prefix}_count_5prime.txt.gz"
@@ -188,7 +183,7 @@ def validate_official_downloads(config, data_root: Path):
 
 
 def validate_tracks(config, data_root: Path, expected, stranded: Path | None = None):
-    """检查每个阶段的 plus/minus BigWig 及其染色体集合。"""
+    """Validate per-stage plus/minus BigWigs and chromosome sets."""
     species_dir = config.species_dir(data_root)
     stranded = stranded or species_dir / "stranded_bw"
     for stage in config.stages:
@@ -202,7 +197,7 @@ def validate_tracks(config, data_root: Path, expected, stranded: Path | None = N
 
 
 def load_aliases(path: Path):
-    """读取官方序列名到 canonical chromosome 名称的映射。"""
+    """Read official sequence name to canonical chromosome mapping."""
     with path.open(newline="") as handle:
         return {
             row["source"]: row["chromosome"]
@@ -211,7 +206,7 @@ def load_aliases(path: Path):
 
 
 def compare_official(config, data_root: Path, stranded: Path, bin_size: int):
-    """在 canonical 常染色体上比较 ``Plus+Minus`` 与 GEO BothStrands。"""
+    """Compare Plus+Minus tracks against GEO BothStrands on canonical autosomes."""
     aliases = load_aliases(config.species_dir(data_root) / "chrom_aliases.tsv")
     rows = []
     for stage in config.stages:
@@ -276,7 +271,7 @@ def compare_official(config, data_root: Path, stranded: Path, bin_size: int):
 
 def validate_input(config, data_root: Path, include_features: bool,
                    input_dir: Path | None = None):
-    """校验模型 NPZ 的 shape、阶段顺序、染色体切分及可选 Puffin 特征。"""
+    """Validate model NPZ shapes, stage order, chromosome splits, and optional Puffin features."""
     input_dir = input_dir or config.species_dir(data_root) / "input_data"
     split_sizes = {}
     for split in ("train", "val", "test"):
@@ -310,7 +305,7 @@ def validate_input(config, data_root: Path, include_features: bool,
 
 
 def arguments():
-    """解析校验级别、候选目录和官方轨道比较参数。"""
+    """Parse validation level, directories, and track comparison options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", choices=SPECIES)
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
@@ -331,7 +326,7 @@ def arguments():
 
 
 def main():
-    """按指定 level 从低到高运行校验；高层级隐含全部低层级检查。"""
+    """Run cumulative validation checks up to the requested level."""
     args = arguments()
     config = get_config(args.species)
     target = LEVELS[args.level]
