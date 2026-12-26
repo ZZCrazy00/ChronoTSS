@@ -10,7 +10,7 @@
 默认分析 Oocyte/16-cell；--all-stages 分析全部阶段。
 仅需 motif discovery 时使用 --steps modisco，复用已完成的 EIG。
 旧 DeepLIFT、固定 Puffin、Tomtom、FiNeMo 和匹配汇总保存在
-motif_analysis_legacy_20261126.py，不属于此入口。
+motif_analysis_legacy.py，不属于此入口。
 
 """
 
@@ -965,7 +965,7 @@ Gauss–Legendre 积分点。归因目标为所选阶段预测 log-total count�
 - `analysis_config.json`、`attribution_progress.json`：配置和断点；不匹配的参数拒绝续算。
 - `modisco_results.h5`：完整 patterns/seqlets；`de_novo_motifs.tsv/.meme`：基础导出。
 
-Tomtom/FiNeMo/DeepLIFT 等旧功能位于 `motif_analysis_legacy_20261126.py`。
+Tomtom/FiNeMo/DeepLIFT 等旧功能位于 `motif_analysis_legacy.py`。
 """
     (args.output_dir / "README.md").write_text(text)
 

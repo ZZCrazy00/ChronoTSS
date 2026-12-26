@@ -53,12 +53,9 @@ def cleanup_candidates(species: str, data_root: Path) -> list[tuple[Path, str]]:
                 raise RuntimeError(f"cleanup target escapes species directory: {path}")
             candidates.append((path, reason))
 
-    # 旧流程、调峰过程和历史降采样目录均不包含需要长期保留的模型产物。
+    # 仅列出已知的调峰和临时目录，保留用户自定义的降采样数据。
     for name in (
         "paraclu_peaks", "paraclu_peaks_official_v2", "full_depth_tmp",
-        "stranded_bw_downsampled_20260910",
-        "paraclu_peaks_downsampled_20260910",
-        "input_data_downsampled_20260910",
     ):
         add(root / name, "peak, temporary or superseded depth product")
 

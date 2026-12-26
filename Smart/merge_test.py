@@ -12,6 +12,7 @@ import json
 import random
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import torch
@@ -204,7 +205,7 @@ def experiment_directory(args):
         if not args.resume_experiment.is_dir():
             raise FileNotFoundError(args.resume_experiment)
         return args.resume_experiment
-    sweep_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    sweep_id = uuid4().hex[:12]
     path = args.output_dir / f"{args.experiment_name}_{sweep_id}"
     path.mkdir(parents=True, exist_ok=False)
     return path

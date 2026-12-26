@@ -121,7 +121,7 @@ class PipelineTests(unittest.TestCase):
         # Original indices are deliberately nonconsecutive to check background seeds.
         spec = importlib.util.spec_from_file_location(
             "motif_analysis_legacy_regression",
-            Path(pipeline.__file__).with_name("motif_analysis_legacy_20261126.py"),
+            Path(pipeline.__file__).with_name("motif_analysis_legacy.py"),
         )
         legacy = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = legacy

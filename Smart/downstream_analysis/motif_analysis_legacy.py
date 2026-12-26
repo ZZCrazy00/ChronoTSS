@@ -45,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from uuid import uuid4
 import warnings
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
@@ -208,8 +209,7 @@ def parse_args() -> argparse.Namespace:
                         help="EIG 同时计算的路径采样点数；端到端 Puffin-D 默认 1 以限制显存")
     parser.add_argument(
         "--jaspar", type=Path,
-        default=PROJECT_ROOT / "data/external/"
-        "JASPAR2026_CORE_vertebrates_non-redundant_pfms_meme.txt",
+        help="JASPAR CORE 脊椎动物非冗余 MEME 文件。默认从 data/external 自动识别唯一匹配文件。",
     )
     parser.add_argument("--device", default="cuda:2" if torch.cuda.is_available() else "cpu")
     parser.add_argument(
@@ -270,6 +270,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--finemo-exe", type=Path,
                         default=Path(sys.executable).parent / "finemo")
     args = parser.parse_args()
+    if args.jaspar is None:
+        external = PROJECT_ROOT / "data/external"
+        suffix = "_CORE_vertebrates_non-redundant_pfms_meme.txt"
+        matches = [p for p in external.glob("JASPAR*" + suffix) if p.is_file()]
+        if len(matches) > 1:
+            parser.error("检测到多个 JASPAR 数据库，请通过 --jaspar 指定文件")
+        args.jaspar = matches[0] if matches else external / ("JASPAR" + suffix)
     if args.backgrounds is None:
         args.backgrounds = 25 if args.attribution_method == "eig" else 8
     if args.output_dir is None:
@@ -1085,9 +1092,9 @@ def run_finemo(args: argparse.Namespace, species: str, stage_group: str,
         ], analysis_dir / "finemo_extract.log")
     if not hits_path.exists():
         if finemo_dir.exists() and any(finemo_dir.iterdir()):
-            # 不删除不完整结果；移到带时间戳的目录后重新计算，便于审计和恢复。
+            # 不删除不完整结果；移到带唯一标识的备份目录后重新计算，便于审计和恢复。
             backup = finemo_dir.with_name(
-                finemo_dir.name + ".incomplete." + time.strftime("%Y%m%d_%H%M%S")
+                finemo_dir.name + ".incomplete." + uuid4().hex[:12]
             )
             finemo_dir.rename(backup)
         command = [

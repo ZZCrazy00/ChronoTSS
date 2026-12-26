@@ -3,8 +3,8 @@
 import argparse
 import random
 import sys
-from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import numpy as np
 import torch
@@ -65,7 +65,7 @@ def parse_args(argv=None):
 
 def main():
     args = parse_args()
-    args.sweep_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    args.sweep_id = uuid4().hex[:12]
     args.output_dir.mkdir(parents=True, exist_ok=True)
     random.seed(args.seed)
     np.random.seed(args.seed)
