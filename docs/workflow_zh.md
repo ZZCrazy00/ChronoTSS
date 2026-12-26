@@ -3,7 +3,7 @@
 在仓库根目录运行。建议新建 Python 3.10 或 3.11 环境。
 
 ```bash
-python -m pip install -r requirements-workflow.txt
+python -m pip install -r requirements.txt
 python run_demo.py
 ```
 

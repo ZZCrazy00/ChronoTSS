@@ -17,7 +17,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     exe = shutil.which("modisco")
     if not exe:
-        parser.error("Install requirements-workflow.txt and activate the environment")
+        parser.error("Activate the environment and run python -m pip install -r requirements.txt")
     if args.out.exists() or args.max_seqlets < 1:
         parser.error("Use a new directory and a positive seqlet cap")
     with np.load(args.input) as z:

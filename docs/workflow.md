@@ -1,6 +1,6 @@
 # Train, predict and interpret
 
-From the repository root, install `python -m pip install -r requirements-workflow.txt`. Run `python run_demo.py` for a quick check, or follow the steps below. Use fresh output paths. A GPU is optional. For offline use, supply `--puffin /path/to/puffin_D.pth` in steps 1–3.
+From the repository root, install `python -m pip install -r requirements.txt`. Run `python run_demo.py` for a quick check, or follow the steps below. Use fresh output paths. A GPU is optional. For offline use, supply `--puffin /path/to/puffin_D.pth` in steps 1–3.
 
 ## 1. Train a model
 

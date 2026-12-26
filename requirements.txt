@@ -1,4 +1,13 @@
+# Prediction and training
 numpy>=1.23,<2
 torch>=2.1
 tqdm>=4.64
 pyfaidx>=0.8
+
+# EIG and TF-MoDISco
+h5py
+captum==0.8.0
+modisco-lite==2.4.0
+
+# Genomic signal processing
+pyBigWig

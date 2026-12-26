@@ -7,7 +7,7 @@ Predict stage-resolved transcription initiation around a candidate transcription
 Use Python 3.10 or 3.11 in a fresh environment. Run from the repository root.
 
 ```bash
-python -m pip install -r requirements-workflow.txt
+python -m pip install -r requirements.txt
 python run_demo.py
 ```
 
@@ -110,7 +110,7 @@ The full model keeps features in FP32. Use `--round-features` to reproduce float
 
 ## Research code
 
-Prediction is independent of the training data. Rebuilding the training and attribution analyses requires additional data and tools. Install `requirements-research.txt` and run each entry point with `--help` for options.
+Prediction is independent of the training data. Rebuilding the training and attribution analyses requires additional data and tools. Use the same `requirements.txt` environment and run each entry point with `--help` for options.
 
 | Task | Source |
 |---|---|
