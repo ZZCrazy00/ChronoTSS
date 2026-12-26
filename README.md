@@ -138,8 +138,8 @@ Each run writes `predictions.tsv` and one compressed NumPy archive (`profile_000
 | Field | Description |
 |---|---|
 | `mode` | `full` or `local_only_ablation` (present in both TSV and NPZ). |
-| `log1p_total` | Raw count-head prediction, $\log(1 + \text{total})$. |
-| `total_rpm` | Inverse transform, $\max(0, \exp(\text{log1p\_total}) - 1)$, in reads per million. |
+| `log1p_total` | Raw count-head prediction, `log(1 + total)`. |
+| `total_rpm` | Inverse transform, `max(0, exp(log1p_total) - 1)`, in reads per million. |
 | `activity_probability` | Sigmoid of the separate activity logit (does not rescale the profile). |
 | `profile_file`, `stage_index` | Path to the site's NPZ archive and 0-based row index in its matrices. |
 | `summit_index` | Anchor index within the 1,000 bp window (`500` on `+`, `499` on `-`); may differ from the predicted peak. |
