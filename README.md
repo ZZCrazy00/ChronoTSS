@@ -2,6 +2,21 @@
 
 Predict stage-resolved transcription initiation around a candidate transcription start site (TSS) from genomic DNA. Each species model returns a strand-oriented 1,000-base profile, an estimated total signal and an activity score for each developmental stage. The tool evaluates supplied candidate sites.
 
+## Try the complete workflow
+
+Use Python 3.10 or 3.11 in a fresh environment. Run from the repository root.
+
+```bash
+python -m pip install -r requirements-workflow.txt
+python run_demo.py
+```
+
+The demo predicts a mouse site, trains on ten examples split 6/2/2, reloads the new model and explains its prediction with expected integrated gradients (EIG). For motif discovery, TF-MoDISco uses a separate set of **1,024 archived mouse Oocyte EIG profiles**. The small training set and reduced integration settings are for software checks only.
+
+Results appear in `work/demo/`. Start with `custom/predictions.tsv`, `site.npz` and `motifs/de_novo_motifs.tsv`. Use `--out work/another_run` to repeat. CPU is the default. The first run downloads Puffin-D. Offline users can add `--puffin /path/to/puffin_D.pth`.
+
+**[Train on your own data, predict, run EIG and discover motifs](docs/workflow.md)** · [中文教程](docs/workflow_zh.md) · [Example data](examples/workflow/README.md)
+
 ## Model inputs and outputs
 
 **ChronoTSS uses 2,114 bp of local DNA to predict a 1,000 bp profile for each stage.** The full model also takes context features from frozen Puffin-D. The prediction script handles feature extraction automatically before calling ChronoTSS.
@@ -16,7 +31,7 @@ Predict stage-resolved transcription initiation around a candidate transcription
 | 100 kb around each candidate | `--fasta sites.fa` | Full model, same feature extraction |
 | Only 2,114 bp around each candidate | `--fasta local.fa --local-only` | Experimental ablation, limited to the local DNA branch |
 
-## Run the example
+## Prediction only
 
 Use a fresh Python environment (Python 3.10 or 3.11 recommended). From the extracted repository directory, run
 
@@ -30,7 +45,7 @@ head predictions/predictions.tsv
 
 The five trained models and their training-set normalization statistics are included. The first full-model run downloads the shared [Puffin-D](https://github.com/jzhoulab/puffin) weights from [Zenodo](https://zenodo.org/records/7941729) to `~/.cache/chronotss/puffin_D.pth`. For offline use, download [puffin_D.pth](https://zenodo.org/records/7941729/files/puffin_D.pth?download=1) on a connected machine and pass `--puffin /path/to/puffin_D.pth`. The predictor verifies SHA-256 checksums before loading the weights and normalization arrays.
 
-The example uses synthetic DNA for a software check. Compare the output with [the CPU example](examples/expected.tsv). Floating-point results can vary across devices and library versions. Each run requires a **new output directory**. The default uses CPU, four threads and one sequence per batch. Set `--device cuda:0` on a CUDA-capable installation. Increase `--batch-size` as memory permits.
+The example uses synthetic DNA for a software check. Compare the output with [the CPU example](examples/expected.tsv). Floating-point results can vary across devices and library versions. Each run requires a **new output directory**. To use your own trained model, replace `--species mouse` with `--model-dir work/model` from [the training tutorial](docs/workflow.md). The default uses CPU, four threads and one sequence per batch. Set `--device cuda:0` on a CUDA-capable installation. Increase `--batch-size` as memory permits.
 
 ## Predict transcription initiation at candidate sites
 

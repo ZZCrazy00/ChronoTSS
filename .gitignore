@@ -28,3 +28,7 @@
 *.fai
 
 .venv/
+
+!examples/workflow/signals.npz
+!examples/workflow/mouse_oocyte_eig.npz
+/work/

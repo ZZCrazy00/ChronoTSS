@@ -1,4 +1,2 @@
--r requirements.txt
-h5py
-captum==0.8.0
+-r requirements-workflow.txt
 pyBigWig

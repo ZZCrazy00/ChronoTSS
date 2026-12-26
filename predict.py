@@ -102,17 +102,30 @@ def load_weights(model, path, device):
 
 
 class Predictor:
-    def __init__(self, species, device, backbone):
-        cfg = json.loads((ROOT / "configs" / species / "config.json").read_text())
+    def __init__(self, species, device, backbone, model_dir=None):
+        if (species is None) == (model_dir is None):
+            raise ValueError("Specify exactly one species or model directory")
+        weights = Path(model_dir) if model_dir else ROOT / "weights" / species
+        config_dir = weights if model_dir else ROOT / "configs" / species
+        cfg = json.loads((config_dir / "config.json").read_text())
+        self.name = species or weights.resolve().name
         self.device, self.backbone = device, backbone
-        labels = cfg["archive_model_output_labels"]
+        labels = cfg.get("archive_model_output_labels") or cfg["model_output_stage_order"]
         self.order = cfg.get("canonical_output_permutation", list(range(len(labels))))
+        if not labels or sorted(self.order) != list(range(len(labels))) or len(set(labels)) != len(labels):
+            raise ValueError("Invalid model stage mapping")
         self.labels = [labels[i] for i in self.order]
-        weights = ROOT / "weights" / species
+        if not {"checkpoint_sha256", "stats_sha256"} <= cfg.keys():
+            raise ValueError("Expected the complete model directory exported by train.py")
         checkpoint = weights / "best_model.pt"
         if digest(checkpoint) != cfg["checkpoint_sha256"]:
             raise ValueError("Model checkpoint checksum mismatch")
-        net = BPNetPuffinAttention(puffin_channels=64, num_stages=len(labels))
+        self.checkpoint_sha = cfg["checkpoint_sha256"]
+        net = BPNetPuffinAttention(puffin_channels=64, num_stages=len(labels),
+                                   channels=cfg.get("channels", 128),
+                                   attention_heads=cfg.get("attention_heads", 4),
+                                   attention_window=cfg.get("attention_window", 33),
+                                   dropout=cfg.get("dropout", 0.1))
         self.net = load_weights(net, checkpoint, device)
         stats = weights / "puffin_train_channel_stats.npz"
         if digest(stats) != cfg["stats_sha256"]:
@@ -146,7 +159,9 @@ class Predictor:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--species", choices=SPECIES, required=True, help="trained model")
+    models = parser.add_mutually_exclusive_group(required=True)
+    models.add_argument("--species", choices=SPECIES, help="bundled model")
+    models.add_argument("--model-dir", type=Path, help="model directory exported by train.py")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--fasta", type=Path, help="genomic forward strand, 100000 bp or 2114 bp with --local-only")
     source.add_argument("--bed", type=Path, help="one-base BED6 with strand")
@@ -194,7 +209,7 @@ def main(argv=None):
                     dna.append(encode(seq,strand,a.local_only))
                 if model is None:
                     backbone = None if a.local_only else load_weights(pf.PuffinD(),puffin_path(a.puffin),a.device)
-                    model = Predictor(a.species,a.device,backbone)
+                    model = Predictor(a.species,a.device,backbone,a.model_dir)
                 c,t,v,p,y = model.predict(dna, a.round_features, local_only=a.local_only)
                 for j,(name,strand,_) in enumerate(chunk):
                     file = f"profile_{len(seen)-len(chunk)+j:06d}.npz"
@@ -202,7 +217,7 @@ def main(argv=None):
                     np.savez_compressed(dest/file, id=name, stages=model.labels, rel_bp=np.arange(1000)-idx,
                                         probability=p[j], rpm=y[j], mode=mode)
                     for k,label in enumerate(model.labels):
-                        writer.writerow([name,strand,a.species,label,c[j,k],t[j,k],v[j,k],file,k,idx,mode])
+                        writer.writerow([name,strand,model.name,label,c[j,k],t[j,k],v[j,k],file,k,idx,mode])
         if not seen:
             parser.error("No input records")
         dest.rename(a.out)

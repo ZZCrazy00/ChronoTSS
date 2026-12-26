@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE / "data"))
 from species_config import SPECIES  # noqa: E402
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--species", choices=SPECIES, default="pig")
     parser.add_argument("--data-dir", type=Path)
@@ -55,7 +55,7 @@ def parse_args():
     parser.add_argument("--min-delta", type=float, default=0.0)
     parser.add_argument("--jitter-bp", type=int, default=16)
     parser.add_argument("--jitter-fraction", type=float, default=1.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.data_dir is None:
         args.data_dir = HERE.parent / "data/Smart" / args.species / "input_data"
     if args.experiment_name is None:
