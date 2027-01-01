@@ -168,6 +168,29 @@ with np.load("predictions/profile_000000.npz") as p:
 
 ---
 
+## Processed datasets
+
+The processed core datasets for ChronoTSS are publicly available
+on [Zenodo](https://doi.org/10.5281/zenodo.25659311).
+
+The archive includes:
+
+- Strand-specific transcription initiation profiles.
+- Model-ready training, validation and test splits.
+- Training-set Puffin-D feature normalization statistics.
+
+| Species | Assay | Developmental stages | Archive |
+|---------|-------|---------------------|---------|
+| Mouse | Smart-seq+5′ | 7 | Smart_mouse_core.tar |
+| Rabbit | Smart-seq+5′ | 7 | Smart_rabbit_core.tar |
+| Pig | Smart-seq+5′ | 7 | Smart_pig_core.tar |
+| Cow | Smart-seq+5′ | 7 | Smart_cow_core.tar |
+| Rhesus macaque | Smart-seq+5′ | 6 | Smart_macaque_core.tar |
+| Zebrafish | CAGE | 12 | CAGE_zebrafish_core.tar |
+
+These datasets enable model training and evaluation without
+reprocessing the original sequencing reads.
+
 ## Research Code
 
 Prediction is self-contained. Rebuilding the full training, cross-species, and attribution analyses requires the same `requirements.txt` environment plus raw data and external tools. Run any entry point with `--help` for options.
